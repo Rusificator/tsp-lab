@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#0a0c24">
+    <title>Задача коммивояжёра — метод ветвей и границ</title>
+    <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="css/style.css">
+    <script src="vendor/vis-network.min.js" defer></script>
+    <script src="js/solver.js" defer></script>
+    <script src="js/search-tree.js" defer></script>
+    <script src="js/script.js" defer></script>
+</head>
+<body>
+<main id="calculatorContainer" class="container calculator-container">
+    <div class="calculator-hero">
+        <h1><span class="title-dot" aria-hidden="true"></span>Задача коммивояжёра</h1>
+        <p class="subtitle">Решение задачи методом ветвей и границ</p>
+
+        <div class="task-tabs" role="tablist" aria-label="Тип задачи">
+            <button id="tourTabBtn" class="task-tab active" type="button" role="tab" aria-selected="true" aria-controls="tourWorkspace" data-task-tab="tour">Замкнутый тур</button>
+            <button id="pathTabBtn" class="task-tab" type="button" role="tab" aria-selected="false" aria-controls="pathWorkspace" data-task-tab="path">Путь между городами</button>
+        </div>
+    </div>
+
+    <div class="method-notice"><span>Выберите 3–20 городов. Для точного поиска рекомендуем до 15. Поиск ограничен 10 секундами или 1 000 000 узлов. При остановке по лимиту оптимальность не доказана.</span></div>
+    <section id="pathConfig" class="path-config hidden" aria-label="Выбор начального и конечного города">
+        <div class="path-config__heading">
+            <h2>Выберите города</h2>
+            <p class="hint">Маршрут пройдёт через каждый город ровно один раз: от выбранного A до выбранного B.</p>
+        </div>
+        <div class="city-picker-row">
+            <div class="city-picker" data-city-picker="start">
+                <label for="startCityTrigger">Город A</label>
+                <button id="startCityTrigger" class="city-picker__trigger" type="button" aria-haspopup="listbox" aria-expanded="false">
+                    <span class="city-picker__value">Город 1</span><span class="city-picker__chevron">⌄</span>
+                </button>
+                <div class="city-picker__menu hidden" role="listbox" aria-label="Начальный город"></div>
+                <input id="startCity" type="hidden" value="0">
+            </div>
+
+            <div class="city-picker" data-city-picker="end">
+                <label for="endCityTrigger">Город B</label>
+                <button id="endCityTrigger" class="city-picker__trigger" type="button" aria-haspopup="listbox" aria-expanded="false">
+                    <span class="city-picker__value">Город 4</span><span class="city-picker__chevron">⌄</span>
+                </button>
+                <div class="city-picker__menu hidden" role="listbox" aria-label="Конечный город"></div>
+                <input id="endCity" type="hidden" value="3">
+            </div>
+        </div>
+    </section>
+
+    <section class="controls calculator-controls">
+        <div class="dimension-control">
+            <label for="n">Количество городов</label>
+            <div class="number-stepper" aria-label="Количество городов от 3 до 20">
+                <input type="number" id="n" class="number-stepper__value" min="3" max="20" step="1" value="4" aria-label="Количество городов">
+                <div class="number-stepper__buttons">
+                    <button id="nUpBtn" type="button" aria-label="Увеличить количество городов">▲</button>
+                    <button id="nDownBtn" type="button" aria-label="Уменьшить количество городов">▼</button>
+                </div>
+            </div>
+        </div>
+
+        <div class="control-actions">
+            <button id="demoBtn" type="button">Пример 4 × 4</button>
+            <button id="randomBtn" type="button">Случайная матрица</button>
+            <button id="resetBtn" type="button" class="btn-danger-soft">Сбросить значения</button>
+            <button id="solveBtn" type="button" class="btn-primary task-solve-btn">Решить тур</button>
+            <button id="solvePathBtn" type="button" class="btn-primary task-solve-btn hidden">Найти путь</button>
+            <button id="cancelBtn" type="button" class="btn-danger-soft hidden">Остановить</button>
+        </div>
+    </section>
+
+    <section id="matrix-section" class="matrix-section">
+        <div class="section-title-row">
+            <h2>Матрица расстояний</h2>
+            <span id="matrixSizeBadge" class="size-badge">3 × 3</span>
+        </div>
+        <div class="matrix-settings">
+            <label class="checkbox-label"><input id="symmetric" type="checkbox" checked> Симметричная матрица</label>
+        </div>
+        <p class="matrix-swipe-hint">↔ На больших матрицах проведите по таблице влево или вправо.</p>
+        <div id="matrix-container" class="matrix-scroll" tabindex="0" aria-label="Матрица расстояний"></div>
+        <p id="matrixError" class="error" role="alert"></p>
+        <button id="matrixHintBtn" class="matrix-hint-toggle" type="button" aria-expanded="false" aria-controls="matrixHint">
+            <span class="matrix-hint-icon" aria-hidden="true">i</span> Подсказка
+        </button>
+        <div id="matrixHint" class="matrix-hint" inert>
+            <div class="matrix-hint-clip">
+                <div class="matrix-hint-content">
+                    <button id="matrixHintClose" class="matrix-hint-close" type="button" aria-label="Закрыть подсказку">×</button>
+                    <p class="hint">Строка — откуда, столбец — куда. Веса от 0 до 10⁹, до 3 знаков после запятой. Ноль — допустимый вес ребра. При включении симметрии верхний треугольник копируется в нижний.</p>
+                    <p class="hint">Значения автоматически сохраняются на этом устройстве. При уменьшении N скрытые строки и столбцы не удаляются.</p>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <div id="tourWorkspace" class="task-workspace" role="tabpanel" aria-labelledby="tourTabBtn">
+        <section id="result-section" class="result-section hidden">
+            <h2 id="tourResultAnchor">Результат обхода</h2>
+            <section id="tourStopwatch" class="stopwatch hidden" aria-live="polite">
+                <span class="stopwatch__icon">◷</span>
+                <span>Время поиска тура:</span>
+                <strong id="tourStopwatchValue">0.0 сек</strong>
+            </section>
+            <div id="result"></div>
+        </section>
+
+        <section id="graph-section" class="graph-section">
+            <div class="section-title-row graph-title-row">
+                <div>
+                    <h2 id="mainGraphTitle">Весь граф</h2>
+                    <p class="hint">Перетаскивайте узлы, масштабируйте колесом и перемещайте поле мышью или касанием.</p>
+                </div>
+            </div>
+
+            <div class="graph-toolbar">
+                <button id="viewAllBtn" class="toggle-btn active" type="button">🌐 Весь граф</button>
+                <button id="viewOptimalBtn" class="toggle-btn" type="button" disabled>Оптимальный маршрут</button>
+                <label class="checkbox-label"><input id="graphPhysics" type="checkbox" autocomplete="off"> Физика графа</label>
+            </div>
+
+            <div class="graph-shell">
+                <div id="mainGraphFrame" class="graph-frame">
+                    <div class="fullscreen-bar">
+                        <button id="mainFullscreenBack" class="fullscreen-back" type="button">← Назад</button>
+                        <strong id="mainFullscreenTitle">Весь граф</strong>
+                    </div>
+                    <button id="mainFindGraphBtn" class="find-graph-btn hidden" type="button">⌖ Найти граф</button>
+                    <div id="graph" class="graph-container"></div>
+                </div>
+                <button id="mainFullscreenBtn" class="fullscreen-launch" type="button">⛶ На весь экран</button>
+            </div>
+        </section>
+    </div>
+
+    <div id="pathWorkspace" class="task-workspace hidden" role="tabpanel" aria-labelledby="pathTabBtn">
+        <section id="path-result-section" class="result-section hidden">
+            <h2 id="pathResultTitle">Результат поиска пути</h2>
+            <section id="pathStopwatch" class="stopwatch hidden" aria-live="polite">
+                <span class="stopwatch__icon">◷</span>
+                <span id="pathStopwatchLabel">Время поиска пути:</span>
+                <strong id="pathStopwatchValue">0.0 сек</strong>
+            </section>
+            <div id="path-result"></div>
+        </section>
+
+        <section id="path-graph-section" class="path-graph-section hidden">
+            <div class="section-title-row graph-title-row">
+                <div>
+                    <h2 id="pathGraphTitle">Оптимальный маршрут</h2>
+                    <p class="hint">Стрелки указывают направление обхода, числа — веса рёбер.</p>
+                </div>
+            </div>
+
+            <div class="graph-toolbar">
+                <label class="checkbox-label"><input id="pathGraphPhysics" type="checkbox" autocomplete="off"> Физика графа</label>
+            </div>
+
+            <div class="graph-shell">
+                <div id="pathGraphFrame" class="graph-frame path-graph-frame">
+                    <div class="fullscreen-bar">
+                        <button id="pathFullscreenBack" class="fullscreen-back" type="button">← Назад</button>
+                        <strong id="pathFullscreenTitle">Оптимальный маршрут</strong>
+                    </div>
+                    <button id="pathFindGraphBtn" class="find-graph-btn hidden" type="button">⌖ Найти граф</button>
+                    <div id="pathGraph" class="graph-container graph-container--path"></div>
+                </div>
+                <button id="pathFullscreenBtn" class="fullscreen-launch" type="button">⛶ На весь экран</button>
+            </div>
+        </section>
+    </div>
+</main>
+
+<template id="searchTreeTemplate">
+    <details class="search-tree">
+        <summary>Дерево ветвей и границ</summary>
+        <p class="hint tree-placeholder">Решите задачу, чтобы увидеть дерево.</p>
+        <div class="graph-frame tree-frame hidden">
+            <div class="graph-toolbar tree-toolbar">
+                <button class="tree-fullscreen-back hidden" type="button">← Выйти из полноэкранного режима</button>
+                <button class="tree-find" type="button">Найти дерево</button>
+                <button class="tree-fullscreen" type="button">⛶ На весь экран</button>
+                <label class="tree-node-picker">Узел <select aria-label="Узел дерева"></select></label>
+            </div>
+            <ul class="tree-legend" aria-label="Легенда дерева">
+                <li class="tree-branch">Ветвление</li>
+                <li class="tree-pruned">Отсечение</li>
+                <li class="tree-improved">Маршрут с улучшением</li>
+                <li class="tree-completed">Маршрут без улучшения</li>
+            </ul>
+            <p class="hint tree-meta" role="status"></p>
+            <div class="tree-body">
+                <div class="tree-canvas" role="region" aria-label="Схема дерева ветвей и границ"></div>
+                <section class="tree-node-panel" aria-label="Сведения об узле">
+                    <dl class="tree-node-values">
+                        <div><dt>Частичный маршрут</dt><dd data-tree-value="path"></dd></div>
+                        <div><dt>Стоимость префикса</dt><dd data-tree-value="cost"></dd></div>
+                        <div><dt>Нижняя граница L</dt><dd data-tree-value="bound"></dd></div>
+                        <div><dt>Верхняя граница U до решения</dt><dd data-tree-value="upperBound"></dd></div>
+                        <div><dt>Глубина</dt><dd data-tree-value="depth"></dd></div>
+                        <div><dt>Номер посещения</dt><dd data-tree-value="visit"></dd></div>
+                        <div><dt>Статус узла</dt><dd data-tree-value="status"></dd></div>
+                    </dl>
+                    <div class="tree-node-explanation" aria-live="polite">
+                        <p class="tree-completion"></p>
+                        <p class="tree-reason"></p>
+                        <p class="hint tree-unshown"></p>
+                    </div>
+                    <button class="tree-branch-toggle" type="button" hidden></button>
+                </section>
+            </div>
+        </div>
+    </details>
+</template>
+
+<div id="resetModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="resetModalTitle">
+    <div class="confirm-modal">
+        <div class="confirm-modal__icon">↺</div>
+        <h3 id="resetModalTitle">Сбросить все значения в полях?</h3>
+        <p>Будут очищены все сохранённые значения матрицы на этом устройстве.</p>
+        <div class="confirm-modal__actions">
+            <button id="confirmResetYes" class="confirm-yes" type="button">Да</button>
+            <button id="confirmResetNo" class="confirm-no" type="button">Нет</button>
+        </div>
+    </div>
+</div>
+</body>
+</html>

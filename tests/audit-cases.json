@@ -1,0 +1,42 @@
+[
+  {
+    "name": "symmetric tour with an improved upper bound",
+    "input": {"n": 5, "mode": "tour", "matrix": [[0,1,5,10,10],[1,0,2,6,9],[5,2,0,2,2],[10,6,2,0,2],[10,9,2,2,0]]},
+    "initialCost": 17,
+    "cost": 16
+  },
+  {
+    "name": "asymmetric tour with an improved upper bound",
+    "input": {"n": 5, "mode": "tour", "matrix": [[0,9,5,6,6],[6,0,6,8,10],[8,11,0,2,3],[8,2,10,0,8],[2,3,6,10,0]]},
+    "initialCost": 21,
+    "cost": 19
+  },
+  {
+    "name": "symmetric open path with zero weights and fixed endpoints",
+    "input": {"n": 6, "mode": "path", "start": 4, "end": 1, "matrix": [[0,8,0,1,1,11],[8,0,8,0,2,3],[0,8,0,9,0,1],[1,0,9,0,6,7],[1,2,0,6,0,7],[11,3,1,7,7,0]]},
+    "initialCost": 11,
+    "cost": 9
+  },
+  {
+    "name": "asymmetric open path with three decimal places and fixed endpoints",
+    "input": {
+      "n": 6, "mode": "path", "start": 4, "end": 1,
+      "matrix": [[0,0.009,0.005,0.007,0.011,0.003],[0.003,0,0.002,0.001,0.005,0.006],[0.005,0.005,0,0.008,0.001,0.005],[0.011,0,0.006,0,0.004,0.005],[0.004,0.003,0.011,0.005,0,0.009],[0.001,0.006,0.004,0.001,0,0]]
+    },
+    "initialCost": 0.019,
+    "cost": 0.015
+  },
+  {
+    "name": "equal nonzero weights and tied optimal tours",
+    "input": {"n": 4, "mode": "tour", "matrix": [[0,2.375,2.375,2.375],[2.375,0,2.375,2.375],[2.375,2.375,0,2.375],[2.375,2.375,2.375,0]]},
+    "initialCost": 9.5,
+    "cost": 9.5,
+    "optimalRoutes": [[0,1,2,3,0],[0,2,1,3,0]]
+  },
+  {
+    "name": "zero outgoing weights and a directed return to the start",
+    "input": {"n": 3, "mode": "tour", "matrix": [[0,0,7],[7,0,0],[1,8,0]]},
+    "initialCost": 1,
+    "cost": 1
+  }
+]
