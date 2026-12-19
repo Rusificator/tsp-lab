@@ -61,27 +61,28 @@ def monitor_tree_canvas(page):
 def check_tree_controls(page):
     monitor_tree_canvas(page)
     tree=open_tree(page)
-    assert tree.locator('.tree-meta').inner_text().startswith('Записано 10 из 10')
-    assert tree.locator('[data-tree-value="path"]').inner_text()=='1'
-    assert tree.locator('[data-tree-value="bound"]').inner_text()=='55'
+    assert tree.locator('.tree-meta').inner_text().startswith('Записано 9 из 9')
+    assert tree.locator('[data-tree-value="arc"]').inner_text()=='Корень'
+    assert tree.locator('[data-tree-value="bound"]').inner_text()=='70'
+    assert tree.locator('[data-tree-value="split"]').inner_text()=='(1; 2) · 5'
     assert tree.locator('[data-tree-value="upperBound"]').inner_text()=='80'
     tree.get_by_role('button',name='Свернуть дочерние ветви').click()
-    assert tree.locator('select option').count()==1
+    assert tree.locator('.tree-node-select option').count()==1
     tree.get_by_role('button',name='Раскрыть дочерние ветви').click()
-    assert tree.locator('select option').count()==10
+    assert tree.locator('.tree-node-select option').count()==11
     assert page.evaluate('''() => {
         const net = window.checkedTreeNetwork;
         const nodes = net.getPositions();
-        return nodes[1].y < nodes[2].y && nodes[2].y < nodes[4].y &&
-            net.getConnectedNodes(4, 'from')[0] === 2 && !net.physics.options.enabled;
+        return nodes[1].y < nodes[2].y && nodes[2].y < nodes[3].y &&
+            net.getConnectedNodes(5, 'from')[0] === 3 && !net.physics.options.enabled;
     }''')
     canvas=tree.locator('canvas')
-    target=page.evaluate('checkedTreeNetwork.canvasToDOM(checkedTreeNetwork.getPositions([4])[4])')
+    target=page.evaluate('checkedTreeNetwork.canvasToDOM(checkedTreeNetwork.getPositions([5])[5])')
     canvas.click(position=target)
-    assert tree.locator('select').input_value()=='4'
-    assert tree.locator('.tree-reason').inner_text().startswith('L = 95 ≥ U = 80.')
-    assert tree.locator('[data-tree-value="visit"]').inner_text()=='4'
-    assert tree.locator('[data-tree-value="depth"]').inner_text()=='2'
+    assert tree.locator('.tree-node-select').input_value()=='5'
+    assert tree.locator('.tree-reason').inner_text().startswith('L = U = 80.')
+    assert tree.locator('[data-tree-value="visit"]').inner_text()=='5'
+    assert tree.locator('[data-tree-value="depth"]').inner_text()=='3'
     canvas.hover(position={'x':40,'y':80})
     initial_scale=page.evaluate('checkedTreeNetwork.getScale()')
     page.mouse.wheel(0,-120)
@@ -100,26 +101,225 @@ def check_tree_controls(page):
     tree.locator('summary').click()
     assert not canvas.is_visible()
     tree.locator('summary').click()
-    assert tree.locator('select').input_value()=='4'
+    assert tree.locator('.tree-node-select').input_value()=='5'
     page.locator('#mainFullscreenBtn').click()
     page.wait_for_function('document.fullscreenElement?.id === "mainGraphFrame" || document.querySelector("#mainGraphFrame.fullscreen-fallback")')
     page.locator('#mainFullscreenBack').click()
     page.wait_for_function('!document.body.classList.contains("graph-fullscreen-open")')
+    return tree
 
-def check_terminal_node(page):
-    body=json.loads((ROOT/'tests'/'audit-cases.json').read_text(encoding='utf-8'))[0]['input']
+def monitor_playback_timers(page):
+    page.evaluate('''() => {
+        const set = window.setTimeout;
+        const clear = window.clearTimeout;
+        const pending = new Map();
+        let sequence = -1;
+        window.setTimeout = (callback, delay, ...args) => {
+            if (![1600, 800, 400, 200].includes(delay)) return set(callback, delay, ...args);
+            const id = sequence--;
+            pending.set(id, {callback: () => callback(...args), delay});
+            return id;
+        };
+        window.clearTimeout = id => {
+            if (id < 0) pending.delete(id);
+            else clear(id);
+        };
+        window.testPlayback = {
+            pending: () => [...pending.values()].map(timer => timer.delay),
+            tick() {
+                const [id, timer] = pending.entries().next().value;
+                pending.delete(id);
+                timer.callback();
+            }
+        };
+    }''')
+
+def check_playback(page,tree):
+    monitor_playback_timers(page)
+    original_positions=page.evaluate('checkedTreeNetwork.getPositions()')
+    tree.locator('.tree-node-select').select_option('1')
+    tree.get_by_role('button',name='Свернуть дочерние ветви').click()
+    tree.get_by_role('button',name='Пошаговый режим').click()
+    counter=tree.locator('.tree-step-count')
+    slider=tree.get_by_role('slider',name='Текущий шаг')
+    play=tree.locator('.tree-play')
+    assert counter.inner_text()=='Шаг 1 из 11'
+    assert tree.get_by_role('button',name='Назад',exact=True).is_disabled()
+    assert page.evaluate('checkedTreeNetwork.body.data.nodes.getIds()')==[1]
+
+    scale=page.evaluate('checkedTreeNetwork.getScale()')
+    initial_opacity=tree.evaluate('''tree => {
+        tree.querySelector('.tree-next').click();
+        return checkedTreeNetwork.body.data.nodes.get(2).opacity;
+    }''')
+    assert 0 < initial_opacity < 1
+    assert counter.inner_text()=='Шаг 2 из 11'
+    assert tree.locator('[data-tree-value="arc"]').inner_text()=='− (1; 2)'
+    assert tree.locator('[data-tree-value="bound"]').inner_text()=='75'
+    assert page.evaluate('checkedTreeNetwork.getSelectedNodes()')==[2]
+    assert page.evaluate('checkedTreeNetwork.body.data.edges.get(2).label')=='− (1; 2)'
+    assert page.evaluate('checkedTreeNetwork.body.data.edges.get(2).color.color')=='#ffd685'
+    assert page.evaluate('checkedTreeNetwork.getScale()')==scale
+    page.wait_for_function('checkedTreeNetwork.body.data.nodes.get(2).opacity === 1')
+
+    slider.fill('3')
+    assert page.evaluate('checkedTreeNetwork.body.data.edges.get(2).color.color')=='#c4a472'
+    slider.fill('5')
+    assert tree.locator('.tree-reason strong').inner_text()=='L = U = 80.'
+    assert page.evaluate('checkedTreeNetwork.body.data.nodes.get(5).label')=='G5'
+    assert page.evaluate('checkedTreeNetwork.body.nodes[5].options.shape')=='circle'
+    assert page.evaluate('checkedTreeNetwork.body.nodes[5].options.shapeProperties.borderDashes')==[4,3]
+    assert page.evaluate('checkedTreeNetwork.body.data.edges.get(4).label')=='+ (1; 2)'
+    assert page.evaluate('checkedTreeNetwork.getPositions([1,2,3,4])')=={i:original_positions[i] for i in ('1','2','3','4')}
+    tree.get_by_role('button',name='Назад',exact=True).click()
+    assert counter.inner_text()=='Шаг 4 из 11'
+    assert page.evaluate('checkedTreeNetwork.body.data.nodes.get(5)') is None
+    assert page.evaluate('checkedTreeNetwork.body.data.edges.get(5)') is None
+    tree.get_by_role('button',name='В конец',exact=True).click()
+    assert counter.inner_text()=='Шаг 11 из 11' and play.is_disabled()
+    assert page.evaluate('checkedTreeNetwork.getPositions()')==original_positions
+    tree.get_by_role('button',name='В начало',exact=True).click()
+    assert counter.inner_text()=='Шаг 1 из 11'
+
+    play.click()
+    assert play.inner_text()=='Пауза' and page.evaluate('testPlayback.pending()')==[800]
+    for value,delay in [('0.5',1600),('2',400),('4',200)]:
+        tree.locator('.tree-speed').select_option(value)
+        assert page.evaluate('testPlayback.pending()')==[delay]
+    page.evaluate('testPlayback.tick()')
+    assert counter.inner_text()=='Шаг 2 из 11' and page.evaluate('testPlayback.pending()')==[200]
+    play.click()
+    assert play.inner_text()=='Запустить' and page.evaluate('testPlayback.pending()')==[]
+
+    play.click()
+    slider.fill('10')
+    assert page.evaluate('testPlayback.pending()')==[]
+    play.click()
+    page.evaluate('testPlayback.tick()')
+    assert counter.inner_text()=='Шаг 11 из 11' and page.evaluate('testPlayback.pending()')==[]
+
+    tree.get_by_role('button',name='В начало',exact=True).click()
+    play.click()
+    tree.locator('summary').click()
+    page.wait_for_function('testPlayback.pending().length === 0')
+    tree.locator('summary').click()
+    assert counter.inner_text()=='Шаг 1 из 11'
+    play.click()
+    tree.get_by_role('button',name='Полное дерево').click()
+    assert not slider.is_visible() and page.evaluate('testPlayback.pending()')==[]
+    assert tree.locator('.tree-node-select option').count()==11
+
+    tree.get_by_role('button',name='Пошаговый режим').click()
+    play.click()
+    page.locator('#pathTabBtn').click()
+    assert page.evaluate('testPlayback.pending()')==[]
+    page.locator('#tourTabBtn').click()
+    play.click()
+    page.locator('#solveBtn').click()
+    page.wait_for_selector('#result .status-badge')
+    assert page.evaluate('testPlayback.pending()')==[]
+    tree=open_tree(page)
+    assert tree.get_by_role('button',name='Полное дерево').get_attribute('aria-pressed')=='true'
+    assert page.locator('#result .cost').inner_text()=='80'
+
+def load_matrix(page,body):
     page.evaluate('''body => {
         const matrix = Array.from({length: 20}, (_, i) => Array.from({length: 20}, (_, j) => body.matrix[i]?.[j] ?? 0));
         localStorage.setItem('tsp.matrix.v3', JSON.stringify(matrix));
         localStorage.setItem('tsp.n.v3', String(body.n));
     }''',body)
     page.reload()
+
+def load_fixture(page,index):
+    body=json.loads((ROOT/'tests'/'audit-cases.json').read_text(encoding='utf-8'))[index]['input']
+    load_matrix(page,body)
+    return body
+
+def check_user_cycle(page):
+    load_matrix(page,{'n':3,'matrix':[[0,25,43],[25,0,30],[43,30,0]]})
+    page.locator('#solveBtn').click()
+    page.wait_for_selector('#result .status-badge')
+    assert page.locator('#result .cost').inner_text()=='98'
+    monitor_tree_canvas(page)
+    tree=open_tree(page)
+    assert tree.locator('[data-tree-value="bound"]').inner_text()=='85'
+    assert tree.locator('.tree-meta').inner_text().startswith('Записано 3 из 3 посещённых узлов. Шагов завершения 2.')
+    tree.get_by_role('button',name='Пошаговый режим').click()
+    next_button=tree.get_by_role('button',name='Далее',exact=True)
+    next_button.click()
+    assert tree.locator('.tree-reduced-matrix td').count()==4
+    assert tree.locator('[data-tree-value="included"]').inner_text()=='(1; 2)'
+    next_button.click()
+    assert tree.locator('[data-tree-value="arc"]').inner_text()=='+ (2; 3)'
+    assert tree.locator('.tree-reduced-matrix td').count()==1
+    assert page.evaluate('checkedTreeNetwork.body.data.nodes.get("2.1").group')=='branch'
+    next_button.click()
+    assert tree.locator('[data-tree-value="arc"]').inner_text()=='+ (3; 1)'
+    assert tree.locator('[data-tree-value="status"]').inner_text()=='Оптимальный цикл'
+    assert tree.locator('[data-tree-value="path"]').inner_text()=='1 → 2 → 3 → 1'
+    assert tree.locator('.tree-completion').inner_text()=='Итоговая стоимость маршрута = 98.'
+    assert 'Стоимость по исходной матрице' in tree.locator('.tree-reason').inner_text()
+    assert page.evaluate('checkedTreeNetwork.body.data.nodes.get("2.2").group')=='branch'
+    next_button.click()
+    assert page.evaluate('checkedTreeNetwork.body.nodes[3].options.shapeProperties.borderDashes')==[4,3]
+
+def check_terminal_node(page):
+    load_fixture(page,0)
     page.locator('#solveBtn').click()
     page.wait_for_selector('#result .status-badge')
     tree=open_tree(page)
-    tree.get_by_role('combobox',name='Узел дерева').select_option('9')
-    assert tree.locator('.tree-completion').inner_text()=='Возврат 3 → 1 стоит 5. Итоговая стоимость тура = 11 + 5 = 16.'
+    tree.get_by_role('combobox',name='Узел дерева').select_option('7.2')
+    assert tree.locator('.tree-completion').inner_text()=='Итоговая стоимость маршрута = 16.'
     assert tree.locator('.tree-reason').inner_text().startswith('Стоимость 16 < U = 17.')
+
+def check_six_city_path(page):
+    body=load_fixture(page,2)
+    page.locator('#pathTabBtn').click()
+    for endpoint,city in [('start',body['start']),('end',body['end'])]:
+        page.locator(f'#{endpoint}CityTrigger').click()
+        page.get_by_role('option',name=f'Город {city+1}',exact=True).click()
+    page.locator('#solvePathBtn').click()
+    page.wait_for_selector('#path-result .status-badge')
+    assert page.locator('#path-result .cost').inner_text()=='9'
+    monitor_tree_canvas(page)
+    tree=open_tree(page,'path')
+    tree.get_by_role('button',name='Пошаговый режим').click()
+    slider=tree.get_by_role('slider',name='Текущий шаг')
+    slider.fill('11')
+    assert tree.locator('[data-tree-value="path"]').inner_text()=='5 → 1 → 3 → 6 → 4 → 2'
+    assert tree.locator('[data-tree-value="upperBound"]').inner_text()=='11'
+    assert tree.locator('.tree-reason').inner_text().startswith('Стоимость 9 < U = 11. Верхняя граница обновляется до 9.')
+    assert page.evaluate('checkedTreeNetwork.body.data.nodes.get("9.2").group')=='branch'
+    slider.fill('10')
+    assert page.evaluate('checkedTreeNetwork.body.data.nodes.get("9.2")') is None
+    assert tree.locator('[data-tree-value="upperBound"]').inner_text()=='11'
+
+def check_tree_with_independent_data(page,url):
+    page.goto(url,wait_until='networkidle')
+    monitor_tree_canvas(page)
+    page.evaluate('''() => {
+        const host = document.createElement('section');
+        host.id = 'genericTreeProbe';
+        document.querySelector('main').append(host);
+        const view = createSearchTree(host, () => () => {}, () => ({
+            totalVisited: 2, truncated: false, messages: [], emptyMessage: '',
+            nodes: [
+                {id: 'root', parentId: null, depth: 0, kind: 'branch', label: 'A', annotation: '10', option: 'A',
+                    fields: [['custom', 'Состояние', 'A']], comparison: 'A', explanation: '', completion: ''},
+                {id: 'child', parentId: 'root', depth: 1, kind: 'pruned', label: 'B', annotation: '15', option: 'B',
+                    transition: 'A → B', fields: [['custom', 'Состояние', 'B']], comparison: 'B', explanation: '', completion: ''}
+            ]
+        }));
+        view.setResult({});
+    }''')
+    tree=page.locator('#genericTreeProbe .search-tree')
+    tree.locator('summary').click()
+    tree.get_by_role('button',name='Пошаговый режим').click()
+    tree.get_by_role('button',name='Далее',exact=True).click()
+    assert tree.locator('.tree-step-count').inner_text()=='Шаг 2 из 2'
+    assert tree.locator('[data-tree-value="custom"]').inner_text()=='B'
+    assert page.evaluate('checkedTreeNetwork.body.data.edges.get("child").label')=='A → B'
+    assert page.evaluate('checkedTreeNetwork.getSelectedNodes()')==['child']
 
 def check_stale_result(page,php_mode):
     page.locator('#demoBtn').click()
@@ -163,34 +363,53 @@ def check_stale_result(page,php_mode):
     page.locator('#solveBtn').click()
     page.wait_for_selector('#result .status-badge')
     tree=open_tree(page)
-    assert tree.locator('select option').count()==1
+    assert tree.locator('.tree-node-select option').count()==7
     page.evaluate('window.deliverPreviousTree()')
     assert page.locator('#result .cost').inner_text()=='0'
-    assert tree.locator('select option').count()==1
-    assert tree.locator('.tree-reason').inner_text().startswith('L = 0 ≥ U = 0.')
+    assert tree.locator('.tree-node-select option').count()==7
+    assert tree.locator('.tree-reason').inner_text().startswith('L = U = 0.')
 
-def check_limit(page,n=11):
+def check_limit(page,n=20):
     page.evaluate('''n => {
         const matrix = Array.from({length: 20}, (_, i) =>
-            Array.from({length: 20}, (_, j) => Number((i < 2) !== (j < 2))));
+            Array.from({length: 20}, (_, j) => Number((i >> 1) !== (j >> 1))));
         localStorage.setItem('tsp.matrix.v3', JSON.stringify(matrix));
         localStorage.setItem('tsp.n.v3', String(n));
     }''',n)
     page.reload()
     page.locator('#solveBtn').click()
     status=page.locator('#result .status-badge')
-    status.wait_for(timeout=15000)
-    assert page.locator('#result .cost').inner_text()=='2'
+    status.wait_for(timeout=20000)
+    assert page.locator('#result .cost').inner_text()==str(n//2)
     visited=page.locator('.result-meta div').filter(has_text='Посещено узлов').locator('strong')
-    assert ''.join(visited.inner_text().split())==('1000000' if n==11 else '497')
+    assert 300<int(''.join(visited.inner_text().split()))<=1_000_000
+    monitor_tree_canvas(page)
     tree=open_tree(page)
     meta=tree.locator('.tree-meta').inner_text()
-    assert tree.locator('select option').count()==300
+    assert tree.locator('.tree-node-select option').count()==300
     assert 'Записано 300 из' in meta and 'Достигнут лимит записи дерева' in meta
-    assert 'Дочерних ветвей вне записи' in tree.locator('.tree-unshown').inner_text()
-    if n==7:
+    full_positions=page.evaluate('checkedTreeNetwork.getPositions()')
+    tree.get_by_role('button',name='Пошаговый режим').click()
+    assert 'первые 300 посещённых узлов' in tree.locator('.tree-playback-note').inner_text()
+    tree.get_by_role('button',name='В конец',exact=True).click()
+    assert tree.locator('.tree-step-count').inner_text()=='Шаг 300 из 300'
+    assert 'Конец сохранённой последовательности' in tree.locator('.tree-playback-note').inner_text()
+    assert page.evaluate('checkedTreeNetwork.body.data.nodes.length')==300
+    assert page.evaluate('checkedTreeNetwork.body.data.edges.length')==299
+    assert page.evaluate('checkedTreeNetwork.getPositions()')==full_positions
+    tree.get_by_role('button',name='Назад',exact=True).click()
+    assert page.evaluate('checkedTreeNetwork.body.data.nodes.length')==299
+    assert page.evaluate('checkedTreeNetwork.getPositions()')=={k:v for k,v in full_positions.items() if k!='300'}
+    if n==10:
         assert status.inner_text()=='Оптимальность доказана'
         assert 'Поиск остановлен' not in meta
+        tree.get_by_role('button',name='Цепочка решения').click()
+        assert 'Сохранённая цепочка решения' in tree.locator('.tree-meta').inner_text()
+        tree.get_by_role('button',name='В конец',exact=True).click()
+        assert tree.locator('[data-tree-value="status"]').inner_text()=='Оптимальный цикл'
+        assert tree.locator('.tree-completion').inner_text()=='Итоговая стоимость маршрута = 5.'
+        tree.get_by_role('button',name='Вернуться к записи поиска').click()
+        assert tree.locator('.tree-step-count').inner_text()=='Шаг 1 из 300'
         return
     assert 'оптимальность не доказана' in status.inner_text()
     assert 'Поиск остановлен по лимиту' in meta
@@ -261,7 +480,7 @@ def check(page,url):
     assert 'Оптимальность доказана' in page.locator('#result .status-badge').inner_text()
     assert page.locator('#result .cost').inner_text()=='80'
     assert page.locator('#graph canvas').count()==1
-    check_tree_controls(page)
+    check_playback(page,check_tree_controls(page))
     page.locator('#result details summary').click()
     page.wait_for_selector('#result details[open]')
     page.locator('#result details summary').click()
@@ -273,13 +492,20 @@ def check(page,url):
     assert page.locator('#path-result .cost').inner_text()=='75'
     page.wait_for_selector('#pathGraph canvas')
     path_tree=open_tree(page,'path')
-    assert path_tree.locator('[data-tree-value="bound"]').inner_text()=='65'
+    assert path_tree.locator('[data-tree-value="bound"]').inner_text()=='70'
     page.locator('#endCityTrigger').click()
     page.get_by_role('option',name='Город 3',exact=True).click()
     assert path_tree.get_attribute('open') is None and path_tree.locator('canvas').count()==0
     page.locator('#tourTabBtn').click()
     page.locator('#symmetric').uncheck()
+    page.locator('#solveBtn').click()
+    page.wait_for_selector('#result .status-badge')
+    tree=open_tree(page)
+    tree.get_by_role('button',name='Пошаговый режим').click()
+    tree.locator('.tree-play').click()
+    assert page.evaluate('testPlayback.pending()')==[800]
     page.locator('input[data-i="0"][data-j="1"]').fill('11.5')
+    assert page.evaluate('testPlayback.pending()')==[]
     assert page.locator('input[data-i="1"][data-j="0"]').input_value()=='10'
     assert page.locator('#result-section').is_hidden()
     assert page.locator('#tourWorkspace .tree-canvas canvas').count()==0
@@ -310,12 +536,16 @@ def check(page,url):
     page.wait_for_selector('#result .status-badge')
     assert page.locator('#result .cost').inner_text()=='0'
     root_tree=open_tree(page)
-    assert root_tree.locator('select option').count()==1
-    assert root_tree.locator('.tree-reason').inner_text().startswith('L = 0 ≥ U = 0.')
+    assert root_tree.locator('.tree-node-select option').count()==7
+    assert root_tree.locator('.tree-reason').inner_text().startswith('L = U = 0.')
+    root_tree.get_by_role('button',name='Пошаговый режим').click()
+    assert root_tree.locator('.tree-step-count').inner_text()=='Шаг 1 из 7'
     check_legacy_matrix(page)
     check_stale_result(page,php_mode=not url.endswith('/docs/'))
     check_terminal_node(page)
-    check_limit(page,n=7)
+    check_six_city_path(page)
+    check_user_cycle(page)
+    check_limit(page,n=10)
     check_limit(page)
     assert not errors,errors
     print('OK browser',url)
@@ -426,6 +656,7 @@ def main():
                 check(page,url);page.close()
             page=browser.new_page(viewport={'width':1440,'height':1000})
             check_graph_physics(page,'http://127.0.0.1:8713/docs/')
+            check_tree_with_independent_data(page,'http://127.0.0.1:8713/docs/')
             page.close()
             page=browser.new_page(viewport={'width':390,'height':844},is_mobile=True,device_scale_factor=1,has_touch=True)
             errors=collect_errors(page)
@@ -436,13 +667,30 @@ def main():
             assert page.evaluate('document.documentElement.scrollWidth')<=390
             assert page.locator('header, nav, .back-link, footer').count()==0
             assert page.locator('#result .cost').inner_text()=='80'
+            monitor_tree_canvas(page)
             mobile_tree=open_tree(page)
             assert mobile_tree.locator('.tree-canvas').bounding_box()['width']<=390
-            mobile_tree.get_by_role('combobox',name='Узел дерева').select_option('4')
-            assert mobile_tree.locator('.tree-reason').inner_text().startswith('L = 95 ≥ U = 80.')
+            mobile_tree.get_by_role('combobox',name='Узел дерева').select_option('5')
+            assert mobile_tree.locator('.tree-reason').inner_text().startswith('L = U = 80.')
             mobile_tree.locator('.tree-frame').evaluate('(frame) => { frame.requestFullscreen = undefined; }')
             mobile_tree.get_by_role('button',name='На весь экран').tap()
             assert mobile_tree.locator('.fullscreen-fallback').is_visible()
+            mobile_tree.get_by_role('button',name='Пошаговый режим').tap()
+            mobile_tree.locator('.tree-speed').select_option('4')
+            mobile_tree.locator('.tree-play').tap()
+            page.wait_for_function('document.querySelector(".fullscreen-fallback .tree-step-range").valueAsNumber > 1')
+            assert mobile_tree.locator('.tree-play').inner_text()=='Пауза'
+            mobile_tree.locator('.tree-play').tap()
+            assert mobile_tree.locator('.tree-play').inner_text()=='Запустить'
+            mobile_tree.locator('.tree-step-range').fill('4')
+            page.wait_for_function('''() => {
+                const net = checkedTreeNetwork;
+                const width = document.querySelector('.fullscreen-fallback .tree-canvas').clientWidth;
+                return Object.values(net.getPositions([1, 4])).every(position => {
+                    const {x} = net.canvasToDOM(position);
+                    return x >= 24 && x <= width - 24;
+                });
+            }''',timeout=5000)
             mobile_tree.get_by_role('button',name='Выйти из полноэкранного режима').tap()
             assert mobile_tree.locator('.fullscreen-fallback').count()==0
             page.locator('#n').fill('20');page.locator('#n').press('Tab')

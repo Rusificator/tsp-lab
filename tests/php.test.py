@@ -25,24 +25,14 @@ def check_route(body,result):
     assert path[0]==start and path[-1]==end,result
     assert weight(m,path)==result['cost'] and result['rootBound']<=result['cost'],result
 
-def check_trace(body,result):
-    n,m=body['n'],body['matrix']
-    start,end=(0,0) if body['mode']=='tour' else (body['start'],body['end'])
+def check_trace(result):
     assert result['trace'][0]['bound']==result['rootBound'],result
-    intermediate=0
-    for step in result['trace']:
-        path=step['path']
-        assert path[0]==start and len(set(path))==len(path) and set(path)<=set(range(n)),step
-        if start!=end:
-            assert (end in path)==(len(path)==n),step
-        assert step['cost']==weight(m,path),step
-        best_completion=brute(m,start,end,path)
-        if len(path)==n:
-            assert step['bound']==best_completion,step
-        else:
-            assert step['cost']<=step['bound']<=best_completion,(body,step,best_completion)
-            intermediate+=len(path)>1
-    return intermediate
+    assert len(result['trace'])==min(16,result['visited'])
+    visits=[node for node in result['tree']['nodes'] if node['visit'] is not None]
+    for step,node in zip(result['trace'],visits):
+        assert step=={k:v for k,v in node.items() if k not in ('id','parentId','depth','visit','unshownChildren')}
+        if step['bound'] is not None:
+            assert round(step['bound']*1000)==sum(round(step[k]*1000) for k in ('baseBound','rowReduction','columnReduction')),step
 
 comparisons=[]
 def solve_php(body):
@@ -53,7 +43,8 @@ def solve_php(body):
     if body.get('collectTree') is False:
         assert tree is None
     else:
-        assert tree['displayedNodes']==len(tree['nodes'])==min(300,result['visited']),tree
+        assert tree['displayedNodes']==len(tree['nodes']),tree
+        assert tree['recordedVisits']==sum(node['visit'] is not None for node in tree['nodes'])==min(300,result['visited']),tree
         assert tree['totalVisited']==result['visited'] and tree['truncated']==(result['visited']>300),tree
     comparisons.append((body,result))
     return result
@@ -74,7 +65,7 @@ process.stdout.write(JSON.stringify(inputs.map(input => solve(input))));'''
 
 try:
     time.sleep(.5)
-    rng=random.Random(42);cases=0;partial_bounds=0
+    rng=random.Random(42);cases=0
     for n in range(3,9):
         for k in range(8):
             m=[[0 if i==j else rng.randrange(0,10001)/1000 for j in range(n)] for i in range(n)]
@@ -87,7 +78,7 @@ try:
                 r=solve_php(body)
                 assert r['isOptimal'] and r['method']=='exact',r
                 assert r['cost']==brute(m,start,end),r
-                partial_bounds+=check_trace(body,r)
+                check_trace(r)
                 cases+=1
     for fixture in json.loads((ROOT/'tests'/'audit-cases.json').read_text(encoding='utf-8')):
         body=fixture['input']
@@ -95,12 +86,15 @@ try:
         start,end=(0,0) if body['mode']=='tour' else (body['start'],body['end'])
         assert r['isOptimal'] and r['cost']==fixture['cost']==brute(body['matrix'],start,end),fixture['name']
         assert r['initialCost']==fixture['initialCost'],fixture['name']
+        if 'forcedSteps' in fixture:
+            terminal=next(node for node in r['tree']['nodes'] if node['path'] is not None)
+            assert r['forcedSteps']==fixture['forcedSteps'] and terminal['totalCost']==fixture['cost'],fixture['name']
         if fixture['initialCost']>fixture['cost']:
             assert r['improved']>0 and r['pruned']>0,fixture['name']
         for path in fixture.get('optimalRoutes',[]):
             check_route(body,{**r,'path':path})
-            assert r['visited']==r['pruned']==1,fixture['name']
-        partial_bounds+=check_trace(body,r)
+            assert r['trace'][0]['reason']=='incumbent-branch-at-equal-bound',fixture['name']
+        check_trace(r)
         cases+=1
     for p in [dict(n=3,matrix=[[0]*3]*3,method='heuristic'),dict(n=3,matrix='bad'),dict(n=3.7,matrix=[[0]*3]*3),dict(n=3,matrix=[[0]*3]*3,mode='bad'),dict(n=3,matrix=[[0,None,2],[1,0,2],[1,2,0]]),dict(n=3,matrix=[[0]*3]*3,mode='path',start=1,end=1),dict(n=3,matrix=[[0,1e19,1e19],[1e19,0,1e19],[1e19,1e19,0]])]:
         status,r=post(p);assert status==400 and 'error' in r,(status,r)
@@ -113,19 +107,25 @@ try:
     assert r['cost']==19*10**9 and r['isOptimal'],r
     demo=[[0,10,15,20],[10,0,35,25],[15,35,0,30],[20,25,30,0]]
     r=solve_php(dict(n=4,matrix=demo,mode='tour'))
-    assert r['cost']==80 and r['isOptimal'],r
+    assert r['cost']==80 and r['isOptimal'] and r['rootBound']==70,r
+    assert r['trace'][0]['split']=={'from':0,'to':1,'penalty':5,'includeBound':80,'excludeBound':75},r
+    control=solve_php(dict(n=3,matrix=[[0,25,43],[25,0,30],[43,30,0]],mode='tour'))
+    assert control['isOptimal'] and control['rootBound']==85 and control['cost']==98,control
+    assert control['visited']==3 and control['forcedSteps']==2,control
+    forced=[node for node in control['tree']['nodes'] if node['visit'] is None]
+    assert [node['reduced']['rows'] for node in forced]==[[2],[]],forced
+    assert forced[-1]['path']==[0,1,2,0] and forced[-1]['totalCost']==98,forced
     without_tree=solve_php(dict(n=4,matrix=demo,mode='tour',collectTree=False))
     assert {k:v for k,v in r.items() if k not in ('tree','time')}=={k:v for k,v in without_tree.items() if k not in ('tree','time')}
-    # Free edges within each of two clusters keep the search busy past the node limit.
-    matrix=[[int((i<2)!=(j<2)) for j in range(11)] for i in range(11)]
-    r=solve_php(dict(n=11,matrix=matrix,mode='tour'))
-    assert r['visited']==1_000_000 and r['timedOut'] and not r['isOptimal'] and r['cost']==2,r
+    # Free pairs encourage subtours and overflow the tree recording limit.
+    matrix=[[int(i//2!=j//2) for j in range(12)] for i in range(12)]
+    r=solve_php(dict(n=12,matrix=matrix,mode='tour'))
+    assert r['isOptimal'] and r['tree']['truncated'] and r['cost']==6,r
     assert any(node['unshownChildren']>0 for node in r['tree']['nodes'])
-    matrix=[row[:7] for row in matrix[:7]]
-    r=solve_php(dict(n=7,matrix=matrix,mode='tour'))
-    assert r['isOptimal'] and r['tree']['truncated'] and r['cost']==2,r
-    assert partial_bounds>0
+    chain=r['tree']['solutionChain']
+    assert chain[-1]['path']==r['path'] and chain[-1]['totalCost']==6,chain
+    assert all(child['parentId']==parent['id'] for parent,child in zip(chain,chain[1:])),chain
     check_js_parity()
-    print(f'OK: {cases} exact PHP cases, {partial_bounds} intermediate bounds, {len(comparisons)} JS/PHP matches, node limit and dimensions 20/21.')
+    print(f'OK: {cases} exact PHP cases, {len(comparisons)} JS/PHP matches, truncated tree and dimensions 20/21.')
 finally:
     proc.terminate();proc.wait(timeout=5)

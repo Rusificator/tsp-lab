@@ -93,95 +93,253 @@ function initialRoute(array $w,int $start,int $end,bool $tour): array {
     }
     return ['path'=>$path,'cost'=>$cost];
 }
+// Negative entries mark forbidden arcs. Active rows and columns are kept in city order.
+function reduceMatrix(array $state): array {
+    $matrix=$state['matrix']; $size=count($state['rows']);
+    $totals=[0,0];
+    for ($axis=0;$axis<2;$axis++) {
+        $stride=$axis===0?1:$size;
+        for ($i=0;$i<$size;$i++) {
+            $start=$axis===0?$i*$size:$i;
+            $min=PHP_INT_MAX;
+            for ($k=0,$index=$start;$k<$size;$k++,$index+=$stride) {
+                $value=$matrix[$index];
+                if ($value>=0 && $value<$min) $min=$value;
+            }
+            if ($min===PHP_INT_MAX) {
+                $state['bound']=$state['rowReduction']=$state['columnReduction']=null;
+                return $state;
+            }
+            $totals[$axis]+=$min;
+            if ($min) for ($k=0,$index=$start;$k<$size;$k++,$index+=$stride) {
+                if ($matrix[$index]>=0) $matrix[$index]-=$min;
+            }
+        }
+    }
+    $state['matrix']=$matrix;
+    [$state['rowReduction'],$state['columnReduction']]=$totals;
+    $state['bound']=$state['baseBound']+$totals[0]+$totals[1];
+    return $state;
+}
+
+function chooseZero(array $matrix,int $size): array {
+    $choice=null; $bestPenalty=-1;
+    for ($i=0;$i<$size;$i++) for ($j=0;$j<$size;$j++) {
+        if ($matrix[$i*$size+$j]!==0) continue;
+        $rowMin=PHP_INT_MAX; $colMin=PHP_INT_MAX;
+        for ($k=0;$k<$size;$k++) {
+            $rowValue=$matrix[$i*$size+$k]; $colValue=$matrix[$k*$size+$j];
+            if ($k!==$j && $rowValue>=0 && $rowValue<$rowMin) $rowMin=$rowValue;
+            if ($k!==$i && $colValue>=0 && $colValue<$colMin) $colMin=$colValue;
+        }
+        $penalty=$rowMin===PHP_INT_MAX || $colMin===PHP_INT_MAX ? PHP_INT_MAX : $rowMin+$colMin;
+        if ($penalty>$bestPenalty) { $choice=[$i,$j,$penalty===PHP_INT_MAX?null:$penalty]; $bestPenalty=$penalty; }
+        if ($bestPenalty===PHP_INT_MAX) return $choice;
+    }
+    return $choice;
+}
+
+function includeArc(array $state,int $i,int $j): array {
+    $rows=$state['rows']; $cols=$state['cols']; $size=count($rows);
+    $from=$rows[$i]; $to=$cols[$j];
+    array_splice($rows,$i,1); array_splice($cols,$j,1);
+    $next=$state['next']; $prev=$state['prev'];
+    $next[$from]=$to; $prev[$to]=$from;
+    $matrix=[];
+    for ($r=0;$r<$size;$r++) if ($r!==$i) {
+        for ($c=0;$c<$size;$c++) if ($c!==$j) $matrix[]=$state['matrix'][$r*$size+$c];
+    }
+    if (count($rows)>1) {
+        $head=$from; $tail=$to;
+        while ($prev[$head]!==-1) $head=$prev[$head];
+        while ($next[$tail]!==-1) $tail=$next[$tail];
+        $matrix[array_search($tail,$rows,true)*count($cols)+array_search($head,$cols,true)]=-1;
+    }
+    return ['rows'=>$rows,'cols'=>$cols,'matrix'=>$matrix,'next'=>$next,'prev'=>$prev];
+}
+
+function restrictArc(array $state,int $i,int $j,bool $include): array {
+    if ($include) return reduceMatrix(includeArc($state,$i,$j)+['baseBound'=>$state['bound']]);
+    $state['matrix'][$i*count($state['rows'])+$j]=-1;
+    $state['baseBound']=$state['bound'];
+    return reduceMatrix($state);
+}
+
+function forcedColumn(array $state): ?int {
+    $n=count($state['rows']); $m=$state['matrix'];
+    if ($n===1) return $m[0]>=0?0:null;
+    if ($n!==2) return null;
+    $diagonal=$m[0]>=0 && $m[3]>=0;
+    $cross=$m[1]>=0 && $m[2]>=0;
+    return $diagonal===$cross?null:($diagonal?0:1);
+}
+
+function restoreMatrix(array $root,string $history,?callable $beforeStep=null): array {
+    $state=$root;
+    for ($i=0;$i<strlen($history);$i+=3) {
+        $from=ord($history[$i]); $to=ord($history[$i+1]); $include=$history[$i+2]==="\x00";
+        if ($beforeStep!==null) $beforeStep($state,['from'=>$from,'to'=>$to,'choice'=>$include?'include':'exclude']);
+        $row=array_search($from,$state['rows'],true);
+        $col=array_search($to,$state['cols'],true);
+        $state=restrictArc($state,$row,$col,$include);
+    }
+    return $state;
+}
+
+function enqueueState(SplPriorityQueue $queue,array $state,int $upperBound): void {
+    $bound=$state['bound'];
+    $discard=$bound===null || $bound>$upperBound || ($bound===$upperBound && !$state['compatible']);
+    if ($discard || $queue->count()>=1024) {
+        unset($state['matrix'],$state['rows'],$state['cols'],$state['next'],$state['prev']);
+        if ($discard) $state['history']=$state['visits']='';
+    } else {
+        // Keep pending matrices compact on PHP hosts with a memory limit.
+        $state['matrix']=pack('q*',...$state['matrix']);
+    }
+    $queue->insert($state,[-($bound ?? PHP_INT_MAX),-$state['order']]);
+}
+
 function solve(array $w,int $start,int $end,bool $tour,bool $collectTree = true): array {
-    $began=microtime(true); $deadline=$began+10.0; $n=count($w);
+    $began=hrtime(true); $deadline=$began+10_000_000_000; $n=count($w);
     $best=initialRoute($w,$start,$end,$tour); $initialCost=$best['cost'];
-    $path=[$start]; $used=array_fill(0,$n,false); $used[$start]=true;
-    $visited=0; $pruned=0; $improved=0; $stopped=false; $trace=[]; $order=[];
-    $traceLimit=16; $treeLimit=$collectTree ? 300 : 0; $treeNodes=[];
+    $visited=0; $pruned=0; $improved=0; $order=0; $forcedSteps=0;
+    $witness=null; $interrupted=false;
+    $trace=[]; $treeNodes=[]; $traceLimit=16; $treeLimit=$collectTree?300:0;
     $recordLimit=max($traceLimit,$treeLimit);
-    $decisionReasons=[
+    $reasons=[
         'branch'=>'lower-bound-below-upper-bound',
         'pruned'=>'lower-bound-at-least-upper-bound',
+        'equalBranch'=>'incumbent-branch-at-equal-bound',
+        'otherBranch'=>'equal-bound-outside-incumbent',
+        'forced'=>'unique-remaining-assignment',
+        'infeasible'=>'empty-row-or-column',
         'improved'=>'complete-cost-below-upper-bound',
         'completed'=>'complete-cost-at-least-upper-bound',
     ];
-    for ($i=0;$i<$n;$i++) {
-        $order[$i]=range(0,$n-1);
-        usort($order[$i],fn($a,$b)=>($w[$i][$a]<=>$w[$i][$b])?:($a<=>$b));
-    }
-    $lowerBound=function (int $current,int $cost,int $remaining) use ($n,$w,$order,$tour,$start,$end,&$used): int {
-        $lb=$cost;
-        for ($i=0;$i<$n;$i++) {
-            if ($i!==$current && ($used[$i] || (!$tour && $i===$end))) continue;
-            $min=PHP_INT_MAX;
-            foreach ($order[$i] as $j) {
-                if ($i===$j) continue;
-                if ((!$used[$j] && !($i===$current && !$tour && $j===$end && $remaining>1)) ||
-                    ($tour && $i!==$current && $j===$start)) { $min=$w[$i][$j]; break; }
-            }
-            // A valid partial route in a complete graph always has an admissible outgoing arc.
-            $lb += $min;
-        }
-        return $lb;
+    $cities=range(0,$n-1);
+    $rows=array_values(array_filter($cities,fn($i)=>$tour || $i!==$end));
+    $cols=array_values(array_filter($cities,fn($j)=>$tour || $j!==$start));
+    $next=$prev=array_fill(0,$n,-1);
+    $incumbentNext=array_fill(0,$n,-1);
+    for ($i=1;$i<count($best['path']);$i++) $incumbentNext[$best['path'][$i-1]]=$best['path'][$i];
+    if (!$tour) { $next[$end]=$start; $prev[$start]=$end; }
+    $matrix=[];
+    foreach ($rows as $i) foreach ($cols as $j) $matrix[]=$i===$j || (!$tour && $i===$start && $j===$end) ? -1 : $w[$i][$j];
+    $root=reduceMatrix(compact('rows','cols','matrix','next','prev')+['baseBound'=>0,'parentId'=>null,'depth'=>0,'arc'=>null,
+        'order'=>$order++,'history'=>'','visits'=>'','compatible'=>true]);
+    $queue=new SplPriorityQueue();
+    enqueueState($queue,$root,$best['cost']);
+    $units=fn(?int $value)=>$value===null?null:$value/1000;
+    $snapshots=function (array $state) use ($tour,$end,$units): array {
+        $included=[];
+        foreach ($state['next'] as $from=>$to) if ($to>=0) $included[]=['from'=>$from,'to'=>$to,'virtual'=>!$tour&&$from===$end];
+        return ['included'=>$included,'reduced'=>['rows'=>$state['rows'],'cols'=>$state['cols'],
+            'values'=>array_map(fn($v)=>$v<0?null:$units($v),$state['matrix'])]];
     };
-    $rootBound=$lowerBound($start,0,$n-1);
-    $recordVisit=function (int $id,?int $parentId,int $cost,int $bound,int $upperBound,string $decision,?int $returnCost=null) use ($n,$tour,$traceLimit,$treeLimit,$decisionReasons,&$trace,&$treeNodes,&$path): void {
-        $prefix=['path'=>$path,'cost'=>$cost/1000,'bound'=>$bound/1000];
-        if ($id <= $traceLimit) {
-            $traceDecision=['branch'=>'branch','pruned'=>'prune','improved'=>'improve','completed'=>'prune'];
-            $trace[]=$prefix+['decision'=>$traceDecision[$decision]];
+    $makeStep=function (array $state,?array $arc,int $upperBound,string $decision,array $extra=[]) use ($units,$reasons): array {
+        return $extra+['arc'=>$arc,'path'=>null,'totalCost'=>null,'bound'=>$units($state['bound']),'upperBound'=>$units($upperBound),
+            'baseBound'=>$units($state['baseBound']),'rowReduction'=>$units($state['rowReduction']),
+            'columnReduction'=>$units($state['columnReduction']),'split'=>null,'decision'=>$decision,'reason'=>$reasons[$decision]];
+    };
+    $splitState=function (array $state) use ($units): array {
+        [$i,$j,$penalty]=chooseZero($state['matrix'],count($state['rows']));
+        $include=restrictArc($state,$i,$j,true); $exclude=restrictArc($state,$i,$j,false);
+        return [$include,$exclude,['from'=>$state['rows'][$i],'to'=>$state['cols'][$j],'penalty'=>$units($penalty),
+            'includeBound'=>$units($include['bound']),'excludeBound'=>$units($exclude['bound'])]];
+    };
+    $finish=function (array $state,array $entry,int $id,int $upperBound) use ($deadline,$start,$tour,$n,$w,$treeLimit,$units,$makeStep,
+        $snapshots,&$forcedSteps,&$interrupted,&$improved,&$best): array {
+        $events=[]; $parentId=$id; $depth=$entry['depth']; $index=0;
+        while ($state['rows']) {
+            if (hrtime(true)>=$deadline) { $interrupted=true; break; }
+            $column=forcedColumn($state);
+            $arc=['from'=>$state['rows'][0],'to'=>$state['cols'][$column],'choice'=>'include'];
+            $state=restrictArc($state,0,$column,true);
+            $forcedSteps++;
+            $decision='forced'; $path=$totalCost=null;
+            if (!$state['rows']) {
+                $path=[$start];
+                while (count($path)<$n) $path[]=$state['next'][$path[count($path)-1]];
+                if ($tour) $path[]=$start;
+                $totalCost=routeCost($w,$path);
+                $decision=$totalCost<$upperBound?'improved':'completed';
+                if ($decision==='improved') $improved++;
+                $best=['path'=>$path,'cost'=>$totalCost];
+            }
+            $eventId=$id.'.'.(++$index);
+            if ($treeLimit) $events[]=['id'=>$eventId,'parentId'=>$parentId,'depth'=>++$depth,'visit'=>null,'unshownChildren'=>0]+
+                $makeStep($state,$arc,$upperBound,$decision,$snapshots($state)+['path'=>$path,'totalCost'=>$units($totalCost)]);
+            $parentId=$eventId;
         }
-        if ($id > $treeLimit) return;
+        if ($interrupted && $events) $events[count($events)-1]['unshownChildren']=1;
+        return $events;
+    };
+    $recorded=[];
 
-        $remaining=$n-count($path);
-        if ($parentId !== null) $treeNodes[$parentId-1]['unshownChildren']--;
-        $treeNodes[]=[
-            'id'=>$id,'parentId'=>$parentId,'depth'=>count($path)-1,'visit'=>$id,
-            'upperBound'=>$upperBound/1000,'decision'=>$decision,'reason'=>$decisionReasons[$decision],
-            'totalCost'=>$remaining === 0 ? $bound/1000 : null,
-            'returnCost'=>$returnCost === null ? null : $returnCost/1000,
-            'unshownChildren'=>$decision === 'branch' ? $remaining - (int)(!$tour && $remaining > 1) : 0,
-        ]+$prefix;
-    };
-    $search=function (int $current,int $cost,?int $parentId=null) use (&$search,$n,$w,$order,$tour,$start,$end,$deadline,$lowerBound,$recordVisit,$recordLimit,&$visited,&$pruned,&$improved,&$stopped,&$best,&$path,&$used): void {
-        if ($stopped) return;
-        if ($visited>=1_000_000 || microtime(true)>=$deadline) { $stopped=true; return; }
-        $id=++$visited;
-        $remaining=$n-count($path);
-        if ($remaining===0) {
-            $returnCost=$tour ? $w[$current][$start] : null;
-            $total=$cost+($returnCost ?? 0);
-            $upperBound=$best['cost'];
-            $improves=$total<$upperBound;
-            if ($improves) {
-                $best=['cost'=>$total,'path'=>$tour?array_merge($path,[$start]):$path]; $improved++;
-            }
-            if ($id <= $recordLimit) $recordVisit($id,$parentId,$cost,$total,$upperBound,$improves?'improved':'completed',$returnCost);
-            return;
-        }
-        $bound=$lowerBound($current,$cost,$remaining);
-        if ($bound>=$best['cost']) {
+    while (!$interrupted && !$queue->isEmpty() && $visited<1_000_000 && hrtime(true)<$deadline) {
+        $entry=$queue->extract(); $id=++$visited;
+        ['bound'=>$bound,'parentId'=>$parentId,'depth'=>$depth,'arc'=>$arc,'history'=>$history,'visits'=>$visits,'compatible'=>$compatible]=$entry;
+        $upperBound=$best['cost']; $events=[];
+        if ($bound===null || $bound>$upperBound || ($bound===$upperBound && ($witness || !$compatible))) {
+            $decision=$bound===null?'infeasible':'pruned';
+            if ($id <= $recordLimit) $step=$makeStep($entry,$arc,$upperBound,$decision,$bound===$upperBound&&!$witness?['reason'=>$reasons['otherBranch']]:[]);
             $pruned++;
-            if ($id <= $recordLimit) $recordVisit($id,$parentId,$cost,$bound,$best['cost'],'pruned');
-            return;
+        } else {
+            $state=$entry;
+            if (isset($state['matrix'])) $state['matrix']=array_values(unpack('q*',$state['matrix']));
+            else $state=restoreMatrix($root,$history);
+            if (forcedColumn($state)!==null) {
+                $step=$makeStep($state,$arc,$upperBound,'forced',$id<=$recordLimit||$treeLimit?$snapshots($state):[]);
+                $events=$finish($state,$entry,$id,$upperBound);
+                if (!$interrupted) $witness=['entry'=>$entry,'node'=>['id'=>$id,'parentId'=>$parentId,'depth'=>$depth,'visit'=>$id,
+                    'unshownChildren'=>0]+$step,'events'=>$events];
+            } else {
+                [$include,$exclude,$split]=$splitState($state);
+                ['from'=>$from,'to'=>$to]=$split;
+                $follows=$incumbentNext[$from]===$to;
+                $common=['parentId'=>$id,'depth'=>$depth+1,'visits'=>$treeLimit?$visits.pack('V',$id):''];
+                $key=$history.chr($from).chr($to);
+                enqueueState($queue,$common+['compatible'=>$compatible&&$follows,'arc'=>['from'=>$from,'to'=>$to,'choice'=>'include'],
+                    'order'=>$order++,'history'=>$key."\x00"]+$include,$best['cost']);
+                enqueueState($queue,$common+['compatible'=>$compatible&&!$follows,'arc'=>['from'=>$from,'to'=>$to,'choice'=>'exclude'],
+                    'order'=>$order++,'history'=>$key."\x01"]+$exclude,$best['cost']);
+                if ($id <= $recordLimit) $step=$makeStep($entry,$arc,$upperBound,'branch',['split'=>$split]+($bound===$upperBound?['reason'=>$reasons['equalBranch']]:[]));
+            }
         }
-        if ($id <= $recordLimit) $recordVisit($id,$parentId,$cost,$bound,$best['cost'],'branch');
-        foreach ($order[$current] as $j) {
-            if ($used[$j] || (!$tour && $j===$end && $remaining>1)) continue;
-            $used[$j]=true; $path[]=$j;
-            $search($j,$cost+$w[$current][$j],$id);
-            array_pop($path); $used[$j]=false;
-            if ($stopped) break;
+        if ($id <= $recordLimit) {
+            if ($id <= $traceLimit) $trace[]=$step;
+            if ($id <= $treeLimit) {
+                if ($parentId!==null) $treeNodes[$recorded[$parentId]]['unshownChildren']--;
+                $recorded[$id]=count($treeNodes);
+                $treeNodes[]=['id'=>$id,'parentId'=>$parentId,'depth'=>$depth,'visit'=>$id]+$step+
+                    ['unshownChildren'=>$step['decision']==='branch'?2:(int)($interrupted&&!$events)];
+                array_push($treeNodes,...$events);
+            }
         }
-    };
-    $search($start,0);
+    }
+    $stopped=$interrupted||!$queue->isEmpty();
+    $truncated=$visited>$treeLimit;
+    $solutionChain=[];
+    if ($treeLimit && $truncated && $witness) {
+        $parentId=$incoming=null; $depth=0; $visits=$witness['entry']['visits'];
+        restoreMatrix($root,$witness['entry']['history'],function ($state,$outgoing) use (&$solutionChain,&$parentId,&$incoming,&$depth,
+            $visits,$splitState,$initialCost,$reasons,$makeStep) {
+            [,, $split]=$splitState($state);
+            $id=unpack('V',$visits,$depth*4)[1];
+            $reason=$state['bound']===$initialCost?$reasons['equalBranch']:$reasons['branch'];
+            $solutionChain[]=['id'=>$id,'parentId'=>$parentId,'depth'=>$depth,'visit'=>$id,'unshownChildren'=>0]+
+                $makeStep($state,$incoming,$initialCost,'branch',['split'=>$split,'reason'=>$reason]);
+            $parentId=$id; $incoming=$outgoing; $depth++;
+        });
+        array_push($solutionChain,$witness['node'],...$witness['events']);
+    }
     return ['path'=>$best['path'],'cost'=>$best['cost']/1000,'n'=>$n,
-        'mode'=>$tour?'tour':'path','method'=>'exact','time'=>microtime(true)-$began,
+        'mode'=>$tour?'tour':'path','method'=>'exact','time'=>(hrtime(true)-$began)/1e9,
         'isOptimal'=>!$stopped,'timedOut'=>$stopped,
-        'rootBound'=>$rootBound/1000,'initialCost'=>$initialCost/1000,
-        'visited'=>$visited,'pruned'=>$pruned,'improved'=>$improved,'trace'=>$trace,
+        'rootBound'=>$units($root['bound']),'initialCost'=>$initialCost/1000,
+        'visited'=>$visited,'pruned'=>$pruned,'improved'=>$improved,'forcedSteps'=>$forcedSteps,'trace'=>$trace,
         'tree'=>$collectTree ? [
-            'nodes'=>$treeNodes,'displayedNodes'=>count($treeNodes),'totalVisited'=>$visited,'truncated'=>count($treeNodes)<$visited,
+            'nodes'=>$treeNodes,'displayedNodes'=>count($treeNodes),'recordedVisits'=>min($visited,$treeLimit),
+            'totalVisited'=>$visited,'truncated'=>$truncated,'solutionChain'=>$solutionChain,
         ] : null];
 }

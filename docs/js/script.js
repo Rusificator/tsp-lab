@@ -268,7 +268,9 @@ randomBtn.addEventListener('click', () => {
 // ============================================================
 function setActiveTask(task) {
     if(job && job.kind !== task) cancelJob(true);
-    activeTask = task === 'path' ? 'path' : 'tour';
+    const nextTask = task === 'path' ? 'path' : 'tour';
+    if (activeTask !== nextTask) searchTrees[activeTask].pause();
+    activeTask = nextTask;
     const isTour = activeTask === 'tour';
 
     tourTabBtn.classList.toggle('active', isTour);
@@ -660,28 +662,25 @@ function setBusy(busy, kind = '') {
 cancelBtn.addEventListener('click',()=>cancelJob(true));
 
 function resultHTML(result) {
-    const fmt = v => Number(v).toLocaleString('ru-RU',{maximumFractionDigits:3});
+    const fmt = v => v === null ? '∞' : Number(v).toLocaleString('ru-RU',{maximumFractionDigits:3});
     const route = result.path.map(c=>c+1).join(' → ');
     const status=result.isOptimal?'Оптимальность доказана':
         'Лимит поиска · оптимальность не доказана';
     const stat=(title,v)=>`<div><small>${title}</small><strong>${fmt(v)}</strong></div>`;
     const weights=result.path.slice(1).map((j,k)=>fmt(matrix[result.path[k]][j]));
-    const decisions={branch:'Ветвление',prune:'Отсечение',pruned:'Отсечение',improve:'Улучшение',
+    const decisions={branch:'Ветвление',pruned:'Отсечение',infeasible:'Пустое подмножество',forced:'Однозначное продолжение',
         improved:'Маршрут с улучшением',completed:'Маршрут без улучшения'};
-    const trace=(result.trace||[]).map((t,i)=>{
-        const decision=result.tree?.nodes[i]?.decision ?? t.decision;
-        return `<tr><td>${t.path.map(c=>c+1).join(' → ')}</td><td>${fmt(t.cost)}</td><td>${fmt(t.bound)}</td><td>${decisions[decision]}</td></tr>`;
-    }).join('');
+    const trace=result.trace.map(step=>`<tr><td>${littleArcLabel(step.arc)}</td><td>${fmt(step.bound)}</td><td>${fmt(step.upperBound)}</td><td>${decisions[step.decision]}</td></tr>`).join('');
     return `<div class="result-card">
         <span class="status-badge ${result.isOptimal?'':'partial'}">${status}</span>
         <p class="path">${route}</p>
         <p><strong>Стоимость: </strong><span class="cost">${fmt(result.cost)}</span></p>
         <p class="cost-terms">${weights.join(' + ')} = ${fmt(result.cost)}</p>
         <div class="result-meta">${stat('Начальная верхняя граница',result.initialCost)}${stat('Нижняя граница в корне',result.rootBound)}
-        ${stat('Посещено узлов',result.visited)}${stat('Отсечено ветвей',result.pruned)}</div>
+        ${stat('Посещено узлов',result.visited)}${stat('Отсечено ветвей',result.pruned)}${stat('Шагов завершения',result.forcedSteps)}</div>
         ${trace?`<details class="trace"><summary>Первые ${result.trace.length} шагов поиска</summary>
-        <p>Нижняя граница L складывается из стоимости пройденного пути и минимально возможных исходящих рёбер. Если L не меньше стоимости лучшего известного маршрута, ветвь отсекается.</p>
-        <div class="trace-scroll"><table><thead><tr><th>Путь</th><th>Стоимость</th><th>Граница L</th><th>Действие</th></tr></thead><tbody>${trace}</tbody></table></div></details>`:''}
+        <p>Нижняя граница L увеличивается на сумму вычтенных минимумов строк и столбцов. Знаки + и − обозначают включение и исключение дуги. Поиск выбирает подмножество с минимальным L.</p>
+        <div class="trace-scroll"><table><thead><tr><th>Переход</th><th>Граница L</th><th>Граница U</th><th>Действие</th></tr></thead><tbody>${trace}</tbody></table></div></details>`:''}
     </div>`;
 }
 function solve(kind) {
@@ -818,8 +817,8 @@ document.addEventListener('keydown', event => {
 
 // ---------- Инициализация ----------
 const searchTrees = {
-    tour: createSearchTree(tourWorkspace, bindGraphFullscreen),
-    path: createSearchTree(pathWorkspace, bindGraphFullscreen)
+    tour: createSearchTree(tourWorkspace, bindGraphFullscreen, presentLittleSearchTree),
+    path: createSearchTree(pathWorkspace, bindGraphFullscreen, presentLittleSearchTree)
 };
 loadState();
 persistState();

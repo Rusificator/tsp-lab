@@ -38,5 +38,19 @@
     "input": {"n": 3, "mode": "tour", "matrix": [[0,0,7],[7,0,0],[1,8,0]]},
     "initialCost": 1,
     "cost": 1
+  },
+  {
+    "name": "textbook worked example 15.1, page 178",
+    "input": {"n": 6, "mode": "tour", "matrix": [[0,4,10,13,4,8],[2,0,9,7,6,7],[8,5,0,5,5,9],[5,8,5,0,7,10],[6,4,4,9,0,4],[5,1,4,8,3,0]]},
+    "initialCost": 26,
+    "cost": 26,
+    "forcedSteps": 2
+  },
+  {
+    "name": "textbook exercise 15.20, page 187",
+    "input": {"n": 6, "mode": "tour", "matrix": [[0,35,20,23,20,46],[14,0,25,23,14,35],[33,13,0,15,16,30],[32,18,19,0,20,47],[12,8,12,12,0,12],[24,16,27,39,18,0]]},
+    "initialCost": 97,
+    "cost": 97,
+    "forcedSteps": 2
   }
 ]

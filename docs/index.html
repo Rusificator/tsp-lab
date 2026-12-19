@@ -9,6 +9,7 @@
     <link rel="stylesheet" href="css/style.css">
     <script src="vendor/vis-network.min.js" defer></script>
     <script src="js/solver.js" defer></script>
+    <script src="js/search-tree-little.js" defer></script>
     <script src="js/search-tree.js" defer></script>
     <script src="js/script.js" defer></script>
 </head>
@@ -16,7 +17,7 @@
 <main id="calculatorContainer" class="container calculator-container">
     <div class="calculator-hero">
         <h1><span class="title-dot" aria-hidden="true"></span>Задача коммивояжёра</h1>
-        <p class="subtitle">Решение задачи методом ветвей и границ</p>
+        <p class="subtitle">Метод ветвей и границ · алгоритм Литтла</p>
 
         <div class="task-tabs" role="tablist" aria-label="Тип задачи">
             <button id="tourTabBtn" class="task-tab active" type="button" role="tab" aria-selected="true" aria-controls="tourWorkspace" data-task-tab="tour">Замкнутый тур</button>
@@ -184,27 +185,46 @@
                 <button class="tree-fullscreen-back hidden" type="button">← Выйти из полноэкранного режима</button>
                 <button class="tree-find" type="button">Найти дерево</button>
                 <button class="tree-fullscreen" type="button">⛶ На весь экран</button>
-                <label class="tree-node-picker">Узел <select aria-label="Узел дерева"></select></label>
+                <div class="tree-modes" role="group" aria-label="Режим отображения дерева">
+                    <button type="button" data-tree-mode="full" aria-pressed="true">Полное дерево</button>
+                    <button type="button" data-tree-mode="steps" aria-pressed="false">Пошаговый режим</button>
+                </div>
+                <button class="tree-source" type="button" hidden>Цепочка решения</button>
+                <label class="tree-node-picker">Узел <select class="tree-node-select" aria-label="Узел дерева"></select></label>
+            </div>
+            <div class="tree-playback" hidden>
+                <div class="tree-step-buttons" role="group" aria-label="Управление воспроизведением">
+                    <button type="button" class="tree-first">В начало</button>
+                    <button type="button" class="tree-previous">Назад</button>
+                    <button type="button" class="tree-play">Запустить</button>
+                    <button type="button" class="tree-next">Далее</button>
+                    <button type="button" class="tree-last">В конец</button>
+                </div>
+                <div class="tree-step-position">
+                    <output class="tree-step-count"></output>
+                    <input type="range" class="tree-step-range" min="1" max="1" value="1" aria-label="Текущий шаг">
+                    <label class="tree-speed-label">Скорость
+                        <select class="tree-speed">
+                            <option value="0.5">0,5×</option>
+                            <option value="1" selected>1×</option>
+                            <option value="2">2×</option>
+                            <option value="4">4×</option>
+                        </select>
+                    </label>
+                </div>
+                <p class="hint tree-playback-note" role="status"></p>
             </div>
             <ul class="tree-legend" aria-label="Легенда дерева">
-                <li class="tree-branch">Ветвление</li>
+                <li class="tree-branch">Ветвление и продолжение</li>
                 <li class="tree-pruned">Отсечение</li>
-                <li class="tree-improved">Маршрут с улучшением</li>
-                <li class="tree-completed">Маршрут без улучшения</li>
+                <li class="tree-active" hidden>Текущий шаг</li>
             </ul>
             <p class="hint tree-meta" role="status"></p>
             <div class="tree-body">
                 <div class="tree-canvas" role="region" aria-label="Схема дерева ветвей и границ"></div>
                 <section class="tree-node-panel" aria-label="Сведения об узле">
-                    <dl class="tree-node-values">
-                        <div><dt>Частичный маршрут</dt><dd data-tree-value="path"></dd></div>
-                        <div><dt>Стоимость префикса</dt><dd data-tree-value="cost"></dd></div>
-                        <div><dt>Нижняя граница L</dt><dd data-tree-value="bound"></dd></div>
-                        <div><dt>Верхняя граница U до решения</dt><dd data-tree-value="upperBound"></dd></div>
-                        <div><dt>Глубина</dt><dd data-tree-value="depth"></dd></div>
-                        <div><dt>Номер посещения</dt><dd data-tree-value="visit"></dd></div>
-                        <div><dt>Статус узла</dt><dd data-tree-value="status"></dd></div>
-                    </dl>
+                    <dl class="tree-node-values"></dl>
+                    <div class="tree-reduced-matrix" hidden></div>
                     <div class="tree-node-explanation" aria-live="polite">
                         <p class="tree-completion"></p>
                         <p class="tree-reason"></p>
