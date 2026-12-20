@@ -86,7 +86,7 @@ function presentLittleSearchTree(result) {
                 id: node.id, parentId: node.parentId, depth: node.depth, visit: node.visit,
                 kind: cutoff ? 'pruned' : 'branch', unshownChildren: node.unshownChildren,
                 label, annotation: `L = ${bound}`, option: `${label} · ${transition}`, caption,
-                transition, fields, comparison, explanation, matrix,
+                transition, arcChoice: node.arc?.choice, fields, comparison, explanation, matrix,
                 completion: node.path ? `Итоговая стоимость маршрута = ${number(node.totalCost)}.` : ''
             };
     }

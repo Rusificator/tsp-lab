@@ -3,7 +3,8 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="theme-color" content="#0a0c24">
+    <meta name="theme-color" content="#080e1b">
+    <meta name="color-scheme" content="dark">
     <title>Задача коммивояжёра — метод ветвей и границ</title>
     <link rel="icon" href="data:,">
     <link rel="stylesheet" href="css/style.css">
@@ -16,213 +17,209 @@
 <body>
 <main id="calculatorContainer" class="container calculator-container">
     <div class="calculator-hero">
-        <h1><span class="title-dot" aria-hidden="true"></span>Задача коммивояжёра</h1>
-        <p class="subtitle">Метод ветвей и границ · алгоритм Литтла</p>
-
-        <div class="task-tabs" role="tablist" aria-label="Тип задачи">
-            <button id="tourTabBtn" class="task-tab active" type="button" role="tab" aria-selected="true" aria-controls="tourWorkspace" data-task-tab="tour">Замкнутый тур</button>
-            <button id="pathTabBtn" class="task-tab" type="button" role="tab" aria-selected="false" aria-controls="pathWorkspace" data-task-tab="path">Путь между городами</button>
+        <div class="hero-title">
+            <span class="app-icon" aria-hidden="true"><svg><use href="#i-route"/></svg></span>
+            <div>
+                <h1>Задача коммивояжёра</h1>
+                <p class="subtitle">Метод ветвей и границ · алгоритм Литтла</p>
+            </div>
         </div>
+        <p class="method-notice">3–20 городов · 10 с · 1 000 000 узлов</p>
     </div>
-
-    <div class="method-notice"><span>Выберите 3–20 городов. Для точного поиска рекомендуем до 15. Поиск ограничен 10 секундами или 1 000 000 узлов. При остановке по лимиту оптимальность не доказана.</span></div>
-    <section id="pathConfig" class="path-config hidden" aria-label="Выбор начального и конечного города">
-        <div class="path-config__heading">
-            <h2>Выберите города</h2>
-            <p class="hint">Маршрут пройдёт через каждый город ровно один раз: от выбранного A до выбранного B.</p>
-        </div>
-        <div class="city-picker-row">
-            <div class="city-picker" data-city-picker="start">
-                <label for="startCityTrigger">Город A</label>
-                <button id="startCityTrigger" class="city-picker__trigger" type="button" aria-haspopup="listbox" aria-expanded="false">
-                    <span class="city-picker__value">Город 1</span><span class="city-picker__chevron">⌄</span>
-                </button>
-                <div class="city-picker__menu hidden" role="listbox" aria-label="Начальный город"></div>
-                <input id="startCity" type="hidden" value="0">
-            </div>
-
-            <div class="city-picker" data-city-picker="end">
-                <label for="endCityTrigger">Город B</label>
-                <button id="endCityTrigger" class="city-picker__trigger" type="button" aria-haspopup="listbox" aria-expanded="false">
-                    <span class="city-picker__value">Город 4</span><span class="city-picker__chevron">⌄</span>
-                </button>
-                <div class="city-picker__menu hidden" role="listbox" aria-label="Конечный город"></div>
-                <input id="endCity" type="hidden" value="3">
-            </div>
-        </div>
-    </section>
-
-    <section class="controls calculator-controls">
-        <div class="dimension-control">
-            <label for="n">Количество городов</label>
-            <div class="number-stepper" aria-label="Количество городов от 3 до 20">
-                <input type="number" id="n" class="number-stepper__value" min="3" max="20" step="1" value="4" aria-label="Количество городов">
-                <div class="number-stepper__buttons">
-                    <button id="nUpBtn" type="button" aria-label="Увеличить количество городов">▲</button>
-                    <button id="nDownBtn" type="button" aria-label="Уменьшить количество городов">▼</button>
-                </div>
-            </div>
-        </div>
-
-        <div class="control-actions">
-            <button id="demoBtn" type="button">Пример 4 × 4</button>
-            <button id="randomBtn" type="button">Случайная матрица</button>
-            <button id="resetBtn" type="button" class="btn-danger-soft">Сбросить значения</button>
-            <button id="solveBtn" type="button" class="btn-primary task-solve-btn">Решить тур</button>
-            <button id="solvePathBtn" type="button" class="btn-primary task-solve-btn hidden">Найти путь</button>
-            <button id="cancelBtn" type="button" class="btn-danger-soft hidden">Остановить</button>
-        </div>
-    </section>
-
-    <section id="matrix-section" class="matrix-section">
-        <div class="section-title-row">
-            <h2>Матрица расстояний</h2>
-            <span id="matrixSizeBadge" class="size-badge">3 × 3</span>
-        </div>
-        <div class="matrix-settings">
-            <label class="checkbox-label"><input id="symmetric" type="checkbox" checked> Симметричная матрица</label>
-        </div>
-        <p class="matrix-swipe-hint">↔ На больших матрицах проведите по таблице влево или вправо.</p>
-        <div id="matrix-container" class="matrix-scroll" tabindex="0" aria-label="Матрица расстояний"></div>
-        <p id="matrixError" class="error" role="alert"></p>
-        <button id="matrixHintBtn" class="matrix-hint-toggle" type="button" aria-expanded="false" aria-controls="matrixHint">
-            <span class="matrix-hint-icon" aria-hidden="true">i</span> Подсказка
-        </button>
-        <div id="matrixHint" class="matrix-hint" inert>
-            <div class="matrix-hint-clip">
-                <div class="matrix-hint-content">
-                    <button id="matrixHintClose" class="matrix-hint-close" type="button" aria-label="Закрыть подсказку">×</button>
-                    <p class="hint">Строка — откуда, столбец — куда. Веса от 0 до 10⁹, до 3 знаков после запятой. Ноль — допустимый вес ребра. При включении симметрии верхний треугольник копируется в нижний.</p>
-                    <p class="hint">Значения автоматически сохраняются на этом устройстве. При уменьшении N скрытые строки и столбцы не удаляются.</p>
-                </div>
-            </div>
-        </div>
-    </section>
-
-    <div id="tourWorkspace" class="task-workspace" role="tabpanel" aria-labelledby="tourTabBtn">
-        <section id="result-section" class="result-section hidden">
-            <h2 id="tourResultAnchor">Результат обхода</h2>
-            <section id="tourStopwatch" class="stopwatch hidden" aria-live="polite">
-                <span class="stopwatch__icon">◷</span>
-                <span>Время поиска тура:</span>
-                <strong id="tourStopwatchValue">0.0 сек</strong>
-            </section>
-            <div id="result"></div>
-        </section>
-
-        <section id="graph-section" class="graph-section">
-            <div class="section-title-row graph-title-row">
+    <div class="workspace">
+        <section id="matrix-section" class="glass-panel matrix-section" aria-labelledby="matrixTitle">
+            <div class="section-title-row">
                 <div>
-                    <h2 id="mainGraphTitle">Весь граф</h2>
-                    <p class="hint">Перетаскивайте узлы, масштабируйте колесом и перемещайте поле мышью или касанием.</p>
+                    <h2 id="matrixTitle">Матрица расстояний</h2>
+                    <p class="panel-subtitle">Введите стоимости переходов</p>
                 </div>
+                <button id="matrixHintBtn" class="icon-btn" type="button" title="Подсказка" aria-label="Подсказка" aria-expanded="false" aria-controls="matrixHint">
+                    <svg aria-hidden="true"><use href="#i-info"/></svg>
+                </button>
             </div>
-
-            <div class="graph-toolbar">
-                <button id="viewAllBtn" class="toggle-btn active" type="button">🌐 Весь граф</button>
-                <button id="viewOptimalBtn" class="toggle-btn" type="button" disabled>Оптимальный маршрут</button>
-                <label class="checkbox-label"><input id="graphPhysics" type="checkbox" autocomplete="off"> Физика графа</label>
-            </div>
-
-            <div class="graph-shell">
-                <div id="mainGraphFrame" class="graph-frame">
-                    <div class="fullscreen-bar">
-                        <button id="mainFullscreenBack" class="fullscreen-back" type="button">← Назад</button>
-                        <strong id="mainFullscreenTitle">Весь граф</strong>
+            <div id="matrixHint" class="matrix-hint" inert>
+                <div class="matrix-hint-clip">
+                    <div class="matrix-hint-content">
+                        <button id="matrixHintClose" class="matrix-hint-close" type="button" aria-label="Закрыть подсказку">×</button>
+                        <p class="hint">Строка — откуда, столбец — куда. Веса от 0 до 10⁹, до 3 знаков после запятой. Ноль — допустимый вес ребра. При включении симметрии верхний треугольник копируется в нижний.</p>
+                        <p class="hint">Значения автоматически сохраняются на этом устройстве. При уменьшении N скрытые строки и столбцы не удаляются.</p>
+                        <p class="hint">Для точного поиска рекомендуем до 15 городов. Поиск ограничен 10 секундами или 1 000 000 узлов. При остановке по лимиту оптимальность не доказана.</p>
                     </div>
-                    <button id="mainFindGraphBtn" class="find-graph-btn hidden" type="button">⌖ Найти граф</button>
-                    <div id="graph" class="graph-container"></div>
                 </div>
-                <button id="mainFullscreenBtn" class="fullscreen-launch" type="button">⛶ На весь экран</button>
             </div>
-        </section>
-    </div>
+            <div class="task-tabs" role="tablist" aria-label="Тип задачи">
+                <button id="tourTabBtn" class="task-tab active" type="button" role="tab" aria-selected="true" aria-controls="tourWorkspace" data-task-tab="tour">Замкнутый тур</button>
+                <button id="pathTabBtn" class="task-tab" type="button" role="tab" aria-selected="false" aria-controls="pathWorkspace" data-task-tab="path">Открытый путь</button>
+            </div>
+            <section id="pathConfig" class="path-config hidden" aria-label="Выбор начального и конечного города">
+                <div class="path-config__heading">
+                    <h2>Выберите города</h2>
+                    <p class="hint">Маршрут пройдёт через каждый город ровно один раз: от выбранного A до выбранного B.</p>
+                </div>
+                <div class="city-picker-row">
+                    <div class="city-picker" data-city-picker="start">
+                        <label for="startCityTrigger">Город A</label>
+                        <button id="startCityTrigger" class="city-picker__trigger" type="button" aria-haspopup="listbox" aria-expanded="false">
+                            <span class="city-picker__value">Город 1</span><span class="city-picker__chevron">⌄</span>
+                        </button>
+                        <div class="city-picker__menu hidden" role="listbox" aria-label="Начальный город"></div>
+                        <input id="startCity" type="hidden" value="0">
+                    </div>
 
-    <div id="pathWorkspace" class="task-workspace hidden" role="tabpanel" aria-labelledby="pathTabBtn">
-        <section id="path-result-section" class="result-section hidden">
-            <h2 id="pathResultTitle">Результат поиска пути</h2>
-            <section id="pathStopwatch" class="stopwatch hidden" aria-live="polite">
-                <span class="stopwatch__icon">◷</span>
-                <span id="pathStopwatchLabel">Время поиска пути:</span>
-                <strong id="pathStopwatchValue">0.0 сек</strong>
+                    <div class="city-picker" data-city-picker="end">
+                        <label for="endCityTrigger">Город B</label>
+                        <button id="endCityTrigger" class="city-picker__trigger" type="button" aria-haspopup="listbox" aria-expanded="false">
+                            <span class="city-picker__value">Город 4</span><span class="city-picker__chevron">⌄</span>
+                        </button>
+                        <div class="city-picker__menu hidden" role="listbox" aria-label="Конечный город"></div>
+                        <input id="endCity" type="hidden" value="3">
+                    </div>
+                </div>
             </section>
-            <div id="path-result"></div>
-        </section>
 
-        <section id="path-graph-section" class="path-graph-section hidden">
-            <div class="section-title-row graph-title-row">
-                <div>
-                    <h2 id="pathGraphTitle">Оптимальный маршрут</h2>
-                    <p class="hint">Стрелки указывают направление обхода, числа — веса рёбер.</p>
-                </div>
-            </div>
-
-            <div class="graph-toolbar">
-                <label class="checkbox-label"><input id="pathGraphPhysics" type="checkbox" autocomplete="off"> Физика графа</label>
-            </div>
-
-            <div class="graph-shell">
-                <div id="pathGraphFrame" class="graph-frame path-graph-frame">
-                    <div class="fullscreen-bar">
-                        <button id="pathFullscreenBack" class="fullscreen-back" type="button">← Назад</button>
-                        <strong id="pathFullscreenTitle">Оптимальный маршрут</strong>
+            <div class="matrix-settings">
+                <div class="dimension-control">
+                    <label for="n">Количество городов</label>
+                    <div class="number-stepper">
+                        <button id="nDownBtn" type="button" aria-label="Уменьшить количество городов"><svg aria-hidden="true"><use href="#i-minus"/></svg></button>
+                        <input type="number" id="n" class="number-stepper__value" min="3" max="20" step="1" value="4" aria-label="Количество городов">
+                        <button id="nUpBtn" type="button" aria-label="Увеличить количество городов"><svg aria-hidden="true"><use href="#i-plus"/></svg></button>
                     </div>
-                    <button id="pathFindGraphBtn" class="find-graph-btn hidden" type="button">⌖ Найти граф</button>
-                    <div id="pathGraph" class="graph-container graph-container--path"></div>
                 </div>
-                <button id="pathFullscreenBtn" class="fullscreen-launch" type="button">⛶ На весь экран</button>
+                <label class="checkbox-label" title="Симметричная матрица"><input id="symmetric" type="checkbox" checked aria-label="Симметричная матрица"><span class="switch" aria-hidden="true"></span>Симметричная</label>
+            </div>
+            <p class="matrix-swipe-hint hidden" id="matrixScrollHint">↔ Прокрутите таблицу, чтобы увидеть все ячейки.</p>
+            <div id="matrix-container" class="matrix-scroll" tabindex="0" aria-label="Матрица расстояний"></div>
+            <p id="matrixError" class="error" role="alert"></p>
+            <div class="matrix-tools">
+                <button id="demoBtn" class="icon-btn" type="button" title="Пример 4 × 4" aria-label="Пример 4 × 4"><svg aria-hidden="true"><use href="#i-grid"/></svg>Пример</button>
+                <button id="randomBtn" class="icon-btn" type="button" aria-label="Случайная матрица"><svg aria-hidden="true"><use href="#i-shuffle"/></svg>Случайная</button>
+                <button id="resetBtn" class="icon-btn btn-danger-soft" type="button" aria-label="Сбросить значения"><svg aria-hidden="true"><use href="#i-reset"/></svg>Сбросить</button>
+            </div>
+            <div class="matrix-actions">
+                <button id="solveBtn" type="button" class="btn-primary task-solve-btn"><span>Решить тур</span><svg aria-hidden="true"><use href="#i-arrow"/></svg></button>
+                <button id="solvePathBtn" type="button" class="btn-primary task-solve-btn hidden"><span>Найти путь</span><svg aria-hidden="true"><use href="#i-arrow"/></svg></button>
+                <button id="cancelBtn" type="button" class="btn-danger-soft hidden">Остановить</button>
             </div>
         </section>
+
+        <div id="tourWorkspace" class="task-workspace" role="tabpanel" aria-labelledby="tourTabBtn">
+            <div class="glass-panel solution-panel">
+                <section id="result-section" class="result-section hidden">
+                    <h2 id="tourResultAnchor">Результат обхода</h2>
+                    <div id="result"></div>
+                </section>
+                <section id="tourStopwatch" class="stopwatch hidden" aria-live="polite">
+                    <span class="stopwatch__icon">◷</span>
+                    <span>Время поиска тура:</span>
+                    <strong id="tourStopwatchValue">0.0 сек</strong>
+                </section>
+
+                <section id="graph-section" class="graph-section" aria-labelledby="mainGraphTitle">
+                    <h2 id="mainGraphTitle" class="sr-only">Весь граф</h2>
+                    <div id="mainGraphFrame" class="graph-frame grid-canvas">
+                        <div class="fullscreen-bar">
+                            <button id="mainFullscreenBack" class="fullscreen-back" type="button">← Назад</button>
+                            <strong id="mainFullscreenTitle">Весь граф</strong>
+                        </div>
+                        <div class="graph-toolbar">
+                            <div class="segmented" role="group" aria-label="Вид графа">
+                                <button id="viewAllBtn" class="toggle-btn active" type="button" aria-pressed="true">Весь граф</button>
+                                <button id="viewOptimalBtn" class="toggle-btn" type="button" aria-pressed="false" disabled>Оптимальный маршрут</button>
+                            </div>
+                            <label class="checkbox-label"><input id="graphPhysics" type="checkbox" autocomplete="off"><span class="switch" aria-hidden="true"></span>Физика графа</label>
+                        </div>
+                        <div id="graph" class="graph-container" role="region" aria-labelledby="mainGraphTitle" title="Перетаскивайте узлы и поле. Для масштаба используйте колесо мыши или кнопки."></div>
+                        <div class="canvas-footer">
+                            <p class="canvas-hint" id="mainGraphHint"></p>
+                            <div class="canvas-controls" role="group" aria-label="Масштаб и полноэкранный режим">
+                                <button class="icon-btn" data-zoom="out" type="button" title="Уменьшить граф" aria-label="Уменьшить граф"><svg aria-hidden="true"><use href="#i-minus"/></svg></button>
+                                <button class="icon-btn" data-zoom="in" type="button" title="Увеличить граф" aria-label="Увеличить граф"><svg aria-hidden="true"><use href="#i-plus"/></svg></button>
+                                <button id="mainFindGraphBtn" class="icon-btn hidden" type="button" title="Найти граф" aria-label="Найти граф"><svg aria-hidden="true"><use href="#i-fit"/></svg></button>
+                                <button id="mainFullscreenBtn" class="icon-btn" type="button" title="На весь экран" aria-label="На весь экран"><svg aria-hidden="true"><use href="#i-full"/></svg></button>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+                <div id="tourResultStats"></div>
+            </div>
+        </div>
+
+        <div id="pathWorkspace" class="task-workspace hidden" role="tabpanel" aria-labelledby="pathTabBtn">
+            <div class="glass-panel solution-panel">
+                <div class="path-placeholder">
+                    <h2>Результат поиска пути</h2>
+                    <p class="hint">Выберите начальный и конечный город и запустите поиск.</p>
+                </div>
+                <section id="path-result-section" class="result-section hidden">
+                    <h2 id="pathResultTitle">Результат поиска пути</h2>
+                    <div id="path-result"></div>
+                </section>
+                <section id="pathStopwatch" class="stopwatch hidden" aria-live="polite">
+                    <span class="stopwatch__icon">◷</span>
+                    <span id="pathStopwatchLabel">Время поиска пути:</span>
+                    <strong id="pathStopwatchValue">0.0 сек</strong>
+                </section>
+
+                <section id="path-graph-section" class="graph-section hidden" aria-labelledby="pathGraphTitle">
+                    <h2 id="pathGraphTitle" class="sr-only">Оптимальный маршрут</h2>
+                    <div id="pathGraphFrame" class="graph-frame grid-canvas">
+                        <div class="fullscreen-bar">
+                            <button id="pathFullscreenBack" class="fullscreen-back" type="button">← Назад</button>
+                            <strong id="pathFullscreenTitle">Оптимальный маршрут</strong>
+                        </div>
+                        <div class="graph-toolbar">
+                            <label class="checkbox-label"><input id="pathGraphPhysics" type="checkbox" autocomplete="off"><span class="switch" aria-hidden="true"></span>Физика графа</label>
+                        </div>
+                        <div id="pathGraph" class="graph-container" role="region" aria-labelledby="pathGraphTitle"></div>
+                        <div class="canvas-footer">
+                            <p class="canvas-hint">Направление обхода и веса рёбер</p>
+                            <div class="canvas-controls" role="group" aria-label="Масштаб и полноэкранный режим">
+                                <button class="icon-btn" data-zoom="out" type="button" title="Уменьшить граф" aria-label="Уменьшить граф"><svg aria-hidden="true"><use href="#i-minus"/></svg></button>
+                                <button class="icon-btn" data-zoom="in" type="button" title="Увеличить граф" aria-label="Увеличить граф"><svg aria-hidden="true"><use href="#i-plus"/></svg></button>
+                                <button id="pathFindGraphBtn" class="icon-btn hidden" type="button" title="Найти граф" aria-label="Найти граф"><svg aria-hidden="true"><use href="#i-fit"/></svg></button>
+                                <button id="pathFullscreenBtn" class="icon-btn" type="button" title="На весь экран" aria-label="На весь экран"><svg aria-hidden="true"><use href="#i-full"/></svg></button>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+                <div id="pathResultStats"></div>
+            </div>
+        </div>
     </div>
 </main>
 
 <template id="searchTreeTemplate">
-    <details class="search-tree">
-        <summary>Дерево ветвей и границ</summary>
+    <details class="glass-panel search-tree">
+        <summary><span class="tree-heading">Дерево ветвей и границ</span><span class="panel-subtitle">Включение и исключение дуг · выбор минимальной оценки</span></summary>
         <p class="hint tree-placeholder">Решите задачу, чтобы увидеть дерево.</p>
         <div class="graph-frame tree-frame hidden">
-            <div class="graph-toolbar tree-toolbar">
+            <div class="tree-toolbar">
                 <button class="tree-fullscreen-back hidden" type="button">← Выйти из полноэкранного режима</button>
-                <button class="tree-find" type="button">Найти дерево</button>
-                <button class="tree-fullscreen" type="button">⛶ На весь экран</button>
-                <div class="tree-modes" role="group" aria-label="Режим отображения дерева">
+                <div class="tree-modes segmented" role="group" aria-label="Режим отображения дерева">
                     <button type="button" data-tree-mode="full" aria-pressed="true">Полное дерево</button>
                     <button type="button" data-tree-mode="steps" aria-pressed="false">Пошаговый режим</button>
                 </div>
+                <button class="tree-find icon-btn" type="button" title="Найти дерево" aria-label="Найти дерево"><svg aria-hidden="true"><use href="#i-fit"/></svg></button>
                 <button class="tree-source" type="button" hidden>Цепочка решения</button>
                 <label class="tree-node-picker">Узел <select class="tree-node-select" aria-label="Узел дерева"></select></label>
             </div>
-            <div class="tree-playback" hidden>
-                <div class="tree-step-buttons" role="group" aria-label="Управление воспроизведением">
-                    <button type="button" class="tree-first">В начало</button>
-                    <button type="button" class="tree-previous">Назад</button>
-                    <button type="button" class="tree-play">Запустить</button>
-                    <button type="button" class="tree-next">Далее</button>
-                    <button type="button" class="tree-last">В конец</button>
-                </div>
-                <div class="tree-step-position">
-                    <output class="tree-step-count"></output>
-                    <input type="range" class="tree-step-range" min="1" max="1" value="1" aria-label="Текущий шаг">
-                    <label class="tree-speed-label">Скорость
-                        <select class="tree-speed">
-                            <option value="0.5">0,5×</option>
-                            <option value="1" selected>1×</option>
-                            <option value="2">2×</option>
-                            <option value="4">4×</option>
-                        </select>
-                    </label>
-                </div>
-                <p class="hint tree-playback-note" role="status"></p>
-            </div>
-            <ul class="tree-legend" aria-label="Легенда дерева">
-                <li class="tree-branch">Ветвление и продолжение</li>
-                <li class="tree-pruned">Отсечение</li>
-                <li class="tree-active" hidden>Текущий шаг</li>
-            </ul>
-            <p class="hint tree-meta" role="status"></p>
             <div class="tree-body">
-                <div class="tree-canvas" role="region" aria-label="Схема дерева ветвей и границ"></div>
+                <div class="tree-visual grid-canvas">
+                    <div class="tree-canvas" role="region" aria-label="Схема дерева ветвей и границ"></div>
+                    <div class="canvas-controls" role="group" aria-label="Масштаб и полноэкранный режим дерева">
+                        <button class="icon-btn" data-zoom="out" type="button" title="Уменьшить дерево" aria-label="Уменьшить дерево"><svg aria-hidden="true"><use href="#i-minus"/></svg></button>
+                        <button class="icon-btn" data-zoom="in" type="button" title="Увеличить дерево" aria-label="Увеличить дерево"><svg aria-hidden="true"><use href="#i-plus"/></svg></button>
+                        <button class="tree-fullscreen icon-btn" type="button" title="На весь экран" aria-label="На весь экран"><svg aria-hidden="true"><use href="#i-full"/></svg></button>
+                    </div>
+                    <ul class="tree-legend" aria-label="Легенда дерева">
+                        <li class="tree-branch">Ветвление / завершение</li>
+                        <li class="tree-pruned">Отсечение</li>
+                        <li class="tree-active">Выбранная вершина</li>
+                    </ul>
+                </div>
                 <section class="tree-node-panel" aria-label="Сведения об узле">
+                    <h3 class="tree-node-heading"></h3>
                     <dl class="tree-node-values"></dl>
                     <div class="tree-reduced-matrix" hidden></div>
                     <div class="tree-node-explanation" aria-live="polite">
@@ -233,6 +230,29 @@
                     <button class="tree-branch-toggle" type="button" hidden></button>
                 </section>
             </div>
+            <div class="tree-playback" hidden>
+                <div class="tree-step-buttons" role="group" aria-label="Управление воспроизведением">
+                    <button type="button" class="tree-first icon-btn" title="В начало"><svg aria-hidden="true"><use href="#i-first"/></svg><span class="sr-only">В начало</span></button>
+                    <button type="button" class="tree-previous icon-btn" title="Назад"><svg aria-hidden="true"><use href="#i-prev"/></svg><span class="sr-only">Назад</span></button>
+                    <button type="button" class="tree-play icon-btn" title="Запустить"><svg aria-hidden="true"><use href="#i-play"/></svg><span class="sr-only">Запустить</span></button>
+                    <button type="button" class="tree-next icon-btn" title="Далее"><svg aria-hidden="true"><use href="#i-next"/></svg><span class="sr-only">Далее</span></button>
+                    <button type="button" class="tree-last icon-btn" title="В конец"><svg aria-hidden="true"><use href="#i-last"/></svg><span class="sr-only">В конец</span></button>
+                </div>
+                <div class="tree-step-position">
+                    <input type="range" class="tree-step-range" min="1" max="1" value="1" aria-label="Текущий шаг">
+                    <output class="tree-step-count"></output>
+                </div>
+                <label class="tree-speed-label">Скорость
+                        <select class="tree-speed">
+                            <option value="0.5">0,5×</option>
+                            <option value="1" selected>1×</option>
+                            <option value="2">2×</option>
+                            <option value="4">4×</option>
+                        </select>
+                </label>
+                <p class="hint tree-playback-note" role="status"></p>
+            </div>
+            <p class="hint tree-meta" role="status"></p>
         </div>
     </details>
 </template>
@@ -248,5 +268,24 @@
         </div>
     </div>
 </div>
+<svg xmlns="http://www.w3.org/2000/svg" class="icon-definitions" aria-hidden="true">
+ <symbol id="i-route" viewBox="0 0 24 24"><path d="M5 7l7-4 7 4v9l-7 4-7-4zM5 7l7 4 7-4M12 11v9" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linejoin="round"/><circle cx="5" cy="7" r="2" fill="currentColor"/><circle cx="19" cy="7" r="2" fill="currentColor"/><circle cx="12" cy="20" r="2" fill="currentColor"/></symbol>
+ <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M12 11v6M12 7v1" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+ <symbol id="i-grid" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M4 10h16M4 15h16M10 4v16M15 4v16" stroke="currentColor" stroke-width="1.4"/></symbol>
+ <symbol id="i-shuffle" viewBox="0 0 24 24"><path d="M4 7h3c4 0 6 10 10 10h3m-4-4 4 4-4 4M4 17h3c1.4 0 2.5-1.2 3.7-3.1M14 9.2C15 7.8 16 7 17 7h3m-4-4 4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+ <symbol id="i-reset" viewBox="0 0 24 24"><path d="M5 11a7.5 7.5 0 1 1 2 6.5M5 11V5m0 6h6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+ <symbol id="i-check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="1.6" fill="none"/><path d="m8 12 3 3 5-6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+ <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+ <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+ <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+ <symbol id="i-fit" viewBox="0 0 24 24"><path d="M8 4H4v4m12-4h4v4M4 16v4h4m12-4v4h-4M12 9v6m-3-3h6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+ <symbol id="i-full" viewBox="0 0 24 24"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+ <symbol id="i-prev" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+ <symbol id="i-next" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+ <symbol id="i-first" viewBox="0 0 24 24"><path d="M5 5v14m13-14-8 7 8 7" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+ <symbol id="i-last" viewBox="0 0 24 24"><path d="M19 5v14M6 5l8 7-8 7" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+ <symbol id="i-play" viewBox="0 0 24 24"><path d="m8 5 12 7-12 7z" fill="currentColor" stroke="currentColor" stroke-linejoin="round"/></symbol>
+ <symbol id="i-pause" viewBox="0 0 24 24"><path d="M9 5v14m6-14v14" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></symbol>
+</svg>
 </body>
 </html>

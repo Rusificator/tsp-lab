@@ -227,6 +227,8 @@ def load_matrix(page,body):
         const matrix = Array.from({length: 20}, (_, i) => Array.from({length: 20}, (_, j) => body.matrix[i]?.[j] ?? 0));
         localStorage.setItem('tsp.matrix.v3', JSON.stringify(matrix));
         localStorage.setItem('tsp.n.v3', String(body.n));
+        localStorage.setItem('tsp.symmetric.v3', String(body.matrix.every((row, i) =>
+            row.every((weight, j) => weight === body.matrix[j][i]))));
     }''',body)
     page.reload()
 
@@ -288,11 +290,51 @@ def check_six_city_path(page):
     slider.fill('11')
     assert tree.locator('[data-tree-value="path"]').inner_text()=='5 → 1 → 3 → 6 → 4 → 2'
     assert tree.locator('[data-tree-value="upperBound"]').inner_text()=='11'
-    assert tree.locator('.tree-reason').inner_text().startswith('Стоимость 9 < U = 11. Верхняя граница обновляется до 9.')
+    assert tree.locator('.tree-reason strong').inner_text()=='Стоимость 9 < U = 11.'
+    assert 'Верхняя граница обновляется до 9.' in tree.locator('.tree-reason').inner_text()
     assert page.evaluate('checkedTreeNetwork.body.data.nodes.get("9.2").group')=='branch'
     slider.fill('10')
     assert page.evaluate('checkedTreeNetwork.body.data.nodes.get("9.2")') is None
     assert tree.locator('[data-tree-value="upperBound"]').inner_text()=='11'
+
+def check_glass_tour(page):
+    load_fixture(page,7)
+    page.locator('#solveBtn').click()
+    page.wait_for_selector('#result .status-badge')
+    assert page.locator('#result .cost').inner_text()=='97'
+    assert page.locator('#result .route-city').count()==7
+    assert page.locator('#viewOptimalBtn').get_attribute('aria-pressed')=='true'
+    assert page.locator('#result .cost-terms').inner_text().endswith('= 97')
+    scale=page.evaluate('network.getScale()')
+    page.get_by_role('button',name='Увеличить граф').click()
+    assert page.evaluate('network.getScale()')>scale
+    page.get_by_role('button',name='Найти граф').click()
+    assert abs(page.evaluate('network.getScale()')-scale)<0.01
+    monitor_tree_canvas(page)
+    tree=open_tree(page)
+    assert tree.locator('.tree-node-heading').inner_text()=='G1'
+    assert tree.locator('[data-tree-value="bound"]').inner_text()=='95'
+    scale=page.evaluate('checkedTreeNetwork.getScale()')
+    tree.get_by_role('button',name='Увеличить дерево').click()
+    assert page.evaluate('checkedTreeNetwork.getScale()')>scale
+    tree.get_by_role('button',name='Найти дерево').click()
+    assert abs(page.evaluate('checkedTreeNetwork.getScale()')-scale)<0.01
+
+def check_wide_matrix(page,viewport_width):
+    page.wait_for_selector('#matrixScrollHint')
+    scroll=page.locator('#matrix-container')
+    assert scroll.evaluate('(matrix) => matrix.scrollWidth > matrix.clientWidth')
+    assert scroll.evaluate('(matrix) => matrix.scrollHeight > matrix.clientHeight')
+    last_cell=scroll.locator('input[data-i="19"][data-j="18"]')
+    last_cell.scroll_into_view_if_needed()
+    assert scroll.evaluate('(matrix) => matrix.scrollTop > 0 && matrix.scrollLeft > 0')
+    assert last_cell.evaluate('''cell => {
+        const bounds = cell.getBoundingClientRect();
+        const scroll = cell.closest('.matrix-scroll').getBoundingClientRect();
+        return bounds.left >= scroll.left && bounds.right <= scroll.right &&
+            bounds.top >= scroll.top && bounds.bottom <= scroll.bottom;
+    }''')
+    assert page.evaluate('document.documentElement.scrollWidth')<=viewport_width
 
 def check_tree_with_independent_data(page,url):
     page.goto(url,wait_until='networkidle')
@@ -481,9 +523,9 @@ def check(page,url):
     assert page.locator('#result .cost').inner_text()=='80'
     assert page.locator('#graph canvas').count()==1
     check_playback(page,check_tree_controls(page))
-    page.locator('#result details summary').click()
-    page.wait_for_selector('#result details[open]')
-    page.locator('#result details summary').click()
+    page.locator('#tourResultStats .trace summary').click()
+    page.wait_for_selector('#tourResultStats .trace[open]')
+    page.locator('#tourResultStats .trace summary').click()
     page.locator('#viewAllBtn').click()
     page.get_by_role('button',name='Оптимальный маршрут',exact=True).click()
     page.locator('#pathTabBtn').click()
@@ -521,6 +563,7 @@ def check(page,url):
     page.locator('#n').press('Tab')
     assert page.locator('#n').input_value()=='20'
     assert page.locator('#matrix-container input').count()==400
+    check_wide_matrix(page,1440)
     page.locator('#randomBtn').click()
     page.evaluate("document.querySelector('#solveBtn').click(); document.querySelector('#cancelBtn').click()")
     assert page.locator('#solveBtn').is_enabled()
@@ -544,6 +587,7 @@ def check(page,url):
     check_stale_result(page,php_mode=not url.endswith('/docs/'))
     check_terminal_node(page)
     check_six_city_path(page)
+    check_glass_tour(page)
     check_user_cycle(page)
     check_limit(page,n=10)
     check_limit(page)
@@ -658,48 +702,51 @@ def main():
             check_graph_physics(page,'http://127.0.0.1:8713/docs/')
             check_tree_with_independent_data(page,'http://127.0.0.1:8713/docs/')
             page.close()
-            page=browser.new_page(viewport={'width':390,'height':844},is_mobile=True,device_scale_factor=1,has_touch=True)
-            errors=collect_errors(page)
-            page.goto('http://127.0.0.1:8713/docs/',wait_until='networkidle')
-            page.locator('#graph canvas').wait_for()
-            page.locator('#solveBtn').click()
-            page.wait_for_selector('#result .status-badge')
-            assert page.evaluate('document.documentElement.scrollWidth')<=390
-            assert page.locator('header, nav, .back-link, footer').count()==0
-            assert page.locator('#result .cost').inner_text()=='80'
-            monitor_tree_canvas(page)
-            mobile_tree=open_tree(page)
-            assert mobile_tree.locator('.tree-canvas').bounding_box()['width']<=390
-            mobile_tree.get_by_role('combobox',name='Узел дерева').select_option('5')
-            assert mobile_tree.locator('.tree-reason').inner_text().startswith('L = U = 80.')
-            mobile_tree.locator('.tree-frame').evaluate('(frame) => { frame.requestFullscreen = undefined; }')
-            mobile_tree.get_by_role('button',name='На весь экран').tap()
-            assert mobile_tree.locator('.fullscreen-fallback').is_visible()
-            mobile_tree.get_by_role('button',name='Пошаговый режим').tap()
-            mobile_tree.locator('.tree-speed').select_option('4')
-            mobile_tree.locator('.tree-play').tap()
-            page.wait_for_function('document.querySelector(".fullscreen-fallback .tree-step-range").valueAsNumber > 1')
-            assert mobile_tree.locator('.tree-play').inner_text()=='Пауза'
-            mobile_tree.locator('.tree-play').tap()
-            assert mobile_tree.locator('.tree-play').inner_text()=='Запустить'
-            mobile_tree.locator('.tree-step-range').fill('4')
-            page.wait_for_function('''() => {
-                const net = checkedTreeNetwork;
-                const width = document.querySelector('.fullscreen-fallback .tree-canvas').clientWidth;
-                return Object.values(net.getPositions([1, 4])).every(position => {
-                    const {x} = net.canvasToDOM(position);
-                    return x >= 24 && x <= width - 24;
-                });
-            }''',timeout=5000)
-            mobile_tree.get_by_role('button',name='Выйти из полноэкранного режима').tap()
-            assert mobile_tree.locator('.fullscreen-fallback').count()==0
-            page.locator('#n').fill('20');page.locator('#n').press('Tab')
-            assert page.locator('#matrix-container input').count()==400
-            assert mobile_tree.locator('canvas').count()==0
-            check_hint(page,mobile=True)
-            assert page.evaluate('document.documentElement.scrollWidth')<=390
-            assert not errors,errors
-            print('OK mobile')
+            for url in ['http://127.0.0.1:8713/docs/','http://127.0.0.1:8714/']:
+                page=browser.new_page(viewport={'width':390,'height':844},is_mobile=True,device_scale_factor=1,has_touch=True)
+                errors=collect_errors(page)
+                page.goto(url,wait_until='networkidle')
+                page.locator('#graph canvas').wait_for()
+                page.locator('#solveBtn').click()
+                page.wait_for_selector('#result .status-badge')
+                assert page.evaluate('document.documentElement.scrollWidth')<=390
+                assert page.locator('header, nav, .back-link, footer').count()==0
+                assert page.locator('#result .cost').inner_text()=='80'
+                monitor_tree_canvas(page)
+                mobile_tree=open_tree(page)
+                assert mobile_tree.locator('.tree-canvas').bounding_box()['width']<=390
+                mobile_tree.get_by_role('combobox',name='Узел дерева').select_option('5')
+                assert mobile_tree.locator('.tree-reason').inner_text().startswith('L = U = 80.')
+                mobile_tree.locator('.tree-frame').evaluate('(frame) => { frame.requestFullscreen = undefined; }')
+                mobile_tree.get_by_role('button',name='На весь экран').tap()
+                assert mobile_tree.locator('.fullscreen-fallback').is_visible()
+                mobile_tree.get_by_role('button',name='Пошаговый режим').tap()
+                mobile_tree.locator('.tree-speed').select_option('4')
+                mobile_tree.locator('.tree-play').tap()
+                page.wait_for_function('document.querySelector(".fullscreen-fallback .tree-step-range").valueAsNumber > 1')
+                assert mobile_tree.locator('.tree-play').inner_text()=='Пауза'
+                mobile_tree.locator('.tree-play').tap()
+                assert mobile_tree.locator('.tree-play').inner_text()=='Запустить'
+                mobile_tree.locator('.tree-step-range').fill('4')
+                page.wait_for_function('''() => {
+                    const net = checkedTreeNetwork;
+                    const width = document.querySelector('.fullscreen-fallback .tree-canvas').clientWidth;
+                    return Object.values(net.getPositions([1, 4])).every(position => {
+                        const {x} = net.canvasToDOM(position);
+                        return x >= 24 && x <= width - 24;
+                    });
+                }''',timeout=5000)
+                mobile_tree.get_by_role('button',name='Выйти из полноэкранного режима').tap()
+                assert mobile_tree.locator('.fullscreen-fallback').count()==0
+                page.locator('#n').fill('20');page.locator('#n').press('Tab')
+                assert page.locator('#matrix-container input').count()==400
+                assert mobile_tree.locator('canvas').count()==0
+                check_wide_matrix(page,390)
+                check_hint(page,mobile=True)
+                assert page.evaluate('document.documentElement.scrollWidth')<=390
+                assert not errors,errors
+                print('OK mobile',url)
+                page.close()
             browser.close()
     finally:
         php_proc.terminate();web.terminate();php_proc.wait();web.wait()

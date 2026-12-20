@@ -51,7 +51,13 @@ const resetBtn = document.getElementById('resetBtn');
 const solveBtn = document.getElementById('solveBtn');
 const solvePathBtn = document.getElementById('solvePathBtn');
 const matrixContainer = document.getElementById('matrix-container');
-const matrixSizeBadge = document.getElementById('matrixSizeBadge');
+const matrixScrollHint = document.getElementById('matrixScrollHint');
+const matrixResizeObserver = new ResizeObserver(() => {
+    const scrolls = matrixContainer.scrollWidth > matrixContainer.clientWidth;
+    matrixScrollHint.classList.toggle('hidden', !scrolls);
+    matrixContainer.classList.toggle('matrix-overflow', scrolls);
+});
+matrixResizeObserver.observe(matrixContainer);
 
 const tourTabBtn = document.getElementById('tourTabBtn');
 const pathTabBtn = document.getElementById('pathTabBtn');
@@ -61,10 +67,12 @@ const pathWorkspace = document.getElementById('pathWorkspace');
 
 const resultSection = document.getElementById('result-section');
 const resultDiv = document.getElementById('result');
+const tourResultStats = document.getElementById('tourResultStats');
 const tourResultAnchor = document.getElementById('tourResultAnchor');
 const pathResultSection = document.getElementById('path-result-section');
 const pathResultTitle = document.getElementById('pathResultTitle');
 const pathResultDiv = document.getElementById('path-result');
+const pathResultStats = document.getElementById('pathResultStats');
 
 const tourStopwatch = document.getElementById('tourStopwatch');
 const tourStopwatchValue = document.getElementById('tourStopwatchValue');
@@ -82,6 +90,7 @@ const pathGraphDiv = document.getElementById('pathGraph');
 const pathGraphSection = document.getElementById('path-graph-section');
 const pathGraphTitle = document.getElementById('pathGraphTitle');
 const mainGraphTitle = document.getElementById('mainGraphTitle');
+const mainGraphHint = document.getElementById('mainGraphHint');
 const mainFullscreenTitle = document.getElementById('mainFullscreenTitle');
 const pathFullscreenTitle = document.getElementById('pathFullscreenTitle');
 const viewAllBtn = document.getElementById('viewAllBtn');
@@ -165,7 +174,6 @@ function setN(nextN) {
 function renderForDimension() {
     syncVisibleMatrix();
     nInput.value = String(n);
-    matrixSizeBadge.textContent = `${n} × ${n}`;
     nUpBtn.disabled = n >= MAX_N;
     nDownBtn.disabled = n <= MIN_N;
 
@@ -176,7 +184,8 @@ function renderForDimension() {
 }
 
 function renderMatrix() {
-    let html = '<table class="matrix-table"><thead><tr><th class="matrix-corner"></th>';
+    const cellWidth = n > 6 ? '4.75rem' : '2.3rem';
+    let html = `<table class="matrix-table" style="--matrix-width: calc(${cellWidth} * ${n} + 1.5rem)"><thead><tr><th class="matrix-corner"></th>`;
     for (let j = 0; j < n; j++) html += `<th class="matrix-col-head" scope="col">${j + 1}</th>`;
     html += '</tr></thead><tbody>';
 
@@ -192,7 +201,9 @@ function renderMatrix() {
         html += '</tr>';
     }
     html += '</tbody></table>';
+    if (matrixContainer.firstElementChild) matrixResizeObserver.unobserve(matrixContainer.firstElementChild);
     matrixContainer.innerHTML = html;
+    matrixResizeObserver.observe(matrixContainer.firstElementChild);
 
     matrixContainer.querySelectorAll('input.cell:not(.readonly)').forEach(input => {
         input.addEventListener('input', event => {
@@ -407,6 +418,7 @@ function invalidateAllSolutions() {
     matrixError.textContent = '';
     resetTourGraphView();
     resultSection.classList.add('hidden');
+    tourResultStats.replaceChildren();
     tourStopwatch.classList.add('hidden');
     stopTimer('tour');
     searchTrees.tour.setResult(null);
@@ -417,6 +429,7 @@ function invalidatePathSolution() {
     if (job?.kind === 'path') cancelJob(false);
     matrixError.textContent = '';
     pathResultSection.classList.add('hidden');
+    pathResultStats.replaceChildren();
     pathGraphSection.classList.add('hidden');
     pathStopwatch.classList.add('hidden');
     stopTimer('path');
@@ -439,15 +452,16 @@ function graphOptions() {
         autoResize: true,
         nodes: {
             shape: 'circle',
-            size: 26,
+            widthConstraint: { minimum: 34 },
+            margin: 7,
             color: {
-                background: '#1a1a2e',
-                border: '#42dcff',
-                highlight: { background: '#0d3b52', border: '#00e0ff' },
-                hover: { background: '#0d3b52', border: '#00e0ff' }
+                background: '#112a3d',
+                border: '#69ddf0',
+                highlight: { background: '#1b4259', border: '#a5eff9' },
+                hover: { background: '#1b4259', border: '#a5eff9' }
             },
-            font: { color: '#fff', size: 16, face: 'Segoe UI' },
-            borderWidth: 2
+            font: { color: '#e1f9ff', size: 17, face: 'Segoe UI' },
+            borderWidth: 1.6
         },
         edges: {
             // Edge weights and the density of the graph must not pull nodes together.
@@ -473,6 +487,8 @@ function initNetwork() {
     edgesDS = new vis.DataSet([]);
     network = new vis.Network(graphDiv, { nodes: nodesDS, edges: edgesDS }, graphOptions());
     installViewportGuard(network, mainFindGraphBtn);
+    bindCanvasZoom(mainGraphFrame, () => network);
+    network.on('beforeDrawing', drawTourCost);
     limitGraphSimulation(network);
 }
 
@@ -481,6 +497,7 @@ function initPathNetwork() {
     pathEdgesDS = new vis.DataSet([]);
     pathNetwork = new vis.Network(pathGraphDiv, { nodes: pathNodesDS, edges: pathEdgesDS }, graphOptions());
     installViewportGuard(pathNetwork, pathFindGraphBtn);
+    bindCanvasZoom(pathGraphFrame, () => pathNetwork);
     limitGraphSimulation(pathNetwork);
 }
 
@@ -510,13 +527,34 @@ for (const checkbox of [graphPhysics, pathGraphPhysics]) {
     checkbox.addEventListener('change', () => setGraphPhysics(checkbox.checked));
 }
 
-function positionNodes(ids) {
+function positionNodes(ids, aspectRatio = 1) {
     const radius = Math.max(115, 30 * ids.length);
     return ids.map((id, i) => {
         const angle = 2 * Math.PI * i / ids.length - Math.PI / 2;
         // vis-network parses initial coordinates as integers.
-        return { id, label: String(id + 1), x: Math.round(radius * Math.cos(angle)), y: Math.round(radius * Math.sin(angle)) };
+        return { id, label: String(id + 1), x: Math.round(radius * Math.cos(angle)), y: Math.round(radius * aspectRatio * Math.sin(angle)) };
     });
+}
+
+function drawTourCost(ctx) {
+    if (currentView !== 'route' || graphPhysics.checked || currentRoute.length < 4) return;
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(0, 0, 61, 0, 2 * Math.PI);
+    ctx.fillStyle = '#0f1e30';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(105, 221, 240, .25)';
+    ctx.setLineDash([3, 5]);
+    ctx.stroke();
+    ctx.textAlign = 'center';
+    ctx.font = '600 26px Segoe UI, sans-serif';
+    ctx.fillStyle = '#a5eff9';
+    ctx.fillText(formatResultNumber(currentResult.cost), 0, -4, 99);
+    ctx.font = '12px Segoe UI, sans-serif';
+    ctx.fillStyle = '#91a2ba';
+    ctx.fillText('Стоимость цикла', 0, 15);
+    ctx.restore();
 }
 function routeEdges(route,color) {
     const edges=[];
@@ -524,7 +562,8 @@ function routeEdges(route,color) {
         const a=route[k-1], b=route[k];
         edges.push({id:`route${k}`,from:a,to:b,label:String(matrix[a][b]),
             title:`Город ${a+1} → ${b+1}: ${matrix[a][b]}`,
-            arrows:'to',width:3,color:{color},font:{color,size:13,strokeWidth:3,strokeColor:'#060a18'},
+            arrows:'to',width:2.5,color:{color},
+            font:{color:'#c3f0f8',size:13,align:'horizontal',strokeWidth:0,background:'#1a3447'},
             smooth:false});
     }
     return edges;
@@ -534,8 +573,8 @@ function rebuildGraph() {
     if (!network) initNetwork();
     let nodes, edges=[];
     if(currentView==='route' && currentRoute) {
-        nodes=positionNodes(currentRoute.slice(0,-1));
-        edges=routeEdges(currentRoute,'#42dcff');
+        nodes=positionNodes(currentRoute.slice(0,-1), .78);
+        edges=routeEdges(currentRoute,'#69ddf0');
     } else {
         nodes=positionNodes(Array.from({length:n},(_,i)=>i));
         for(let i=0;i<n;i++) for(let j=0;j<n;j++) {
@@ -548,15 +587,16 @@ function rebuildGraph() {
         }
     }
     edgesDS.clear(); nodesDS.clear(); nodesDS.add(nodes); edgesDS.add(edges);
+    mainGraphHint.textContent = `Городов: ${n} · ${currentView === 'all' && symmetric ? 'неориентированные' : 'направленные'} рёбра`;
     if(activeTask==='tour') resetViewport(network,mainFindGraphBtn,true);
 }
 function rebuildPathGraph(path) {
     if(!pathNetwork) initPathNetwork();
     const nodes=positionNodes(path);
-    nodes[0].color={background:'#17472f',border:'#51cf66'};
-    nodes[nodes.length-1].color={background:'#582932',border:'#ff6b6b'};
+    nodes[0].color={background:'#163745',border:'#a3f2ff'};
+    nodes[nodes.length-1].color={background:'#3a3022',border:'#f0c782'};
     pathEdgesDS.clear(); pathNodesDS.clear(); pathNodesDS.add(nodes);
-    pathEdgesDS.add(routeEdges(path,'#51cf66'));
+    pathEdgesDS.add(routeEdges(path,'#69ddf0'));
     resetViewport(pathNetwork,pathFindGraphBtn,true);
 }
 function installViewportGuard(net, findButton) {
@@ -569,19 +609,35 @@ function resetViewport(net, findButton) {
     findButton.classList.remove('hidden');
 }
 
+function bindCanvasZoom(container, getNetwork) {
+    for (const button of container.querySelectorAll('[data-zoom]')) {
+        button.addEventListener('click', () => {
+            const net = getNetwork();
+            if (!net) return;
+            const factor = button.dataset.zoom === 'in' ? 1.25 : 0.8;
+            const scale = Math.min(6, Math.max(0.05, net.getScale() * factor));
+            net.moveTo({ scale, animation: false });
+        });
+    }
+}
+
+function setGraphView(view) {
+    currentView = view;
+    for (const [button, selected] of [[viewAllBtn, view === 'all'], [viewOptimalBtn, view === 'route']]) {
+        button.classList.toggle('active', selected);
+        button.setAttribute('aria-pressed', String(selected));
+    }
+}
+
 viewAllBtn.addEventListener('click', () => {
-    currentView = 'all';
-    viewAllBtn.classList.add('active');
-    viewOptimalBtn.classList.remove('active');
+    setGraphView('all');
     setMainGraphTitle('Весь граф');
     rebuildGraph();
 });
 
 viewOptimalBtn.addEventListener('click', () => {
     if (!currentRoute) return;
-    currentView = 'route';
-    viewOptimalBtn.classList.add('active');
-    viewAllBtn.classList.remove('active');
+    setGraphView('route');
     setMainGraphTitle(currentResult?.isOptimal?'Оптимальный тур':'Найденный тур');
     rebuildGraph();
 });
@@ -589,9 +645,7 @@ viewOptimalBtn.addEventListener('click', () => {
 function resetTourGraphView() {
     currentResult = null;
     currentRoute = null;
-    currentView = 'all';
-    viewAllBtn.classList.add('active');
-    viewOptimalBtn.classList.remove('active');
+    setGraphView('all');
     viewOptimalBtn.disabled = true;
     viewOptimalBtn.textContent = 'Оптимальный маршрут';
     setMainGraphTitle('Весь граф');
@@ -637,8 +691,11 @@ function stopTimer(kind, serverTime = null) {
 }
 
 function scrollToElement(element) {
+    const bounds = element.getBoundingClientRect();
+    if (bounds.top >= 0 && bounds.bottom <= window.innerHeight) return;
     requestAnimationFrame(() => {
-        element.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        const behavior = matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth';
+        element.scrollIntoView({ behavior, block: 'start' });
     });
 }
 
@@ -651,19 +708,25 @@ function cancelJob(showMessage) {
     active.worker?.terminate(); active.controller?.abort();
     stopTimer(active.kind);
     setBusy(false);
-    if(showMessage) active.output.textContent = 'Поиск остановлен пользователем.';
+    if(showMessage) active.message.textContent = 'Поиск остановлен пользователем.';
 }
 function setBusy(busy, kind = '') {
     solveBtn.disabled=busy; solvePathBtn.disabled=busy;
-    solveBtn.textContent=busy&&kind==='tour'?'Решение…':'Решить тур';
-    solvePathBtn.textContent=busy&&kind==='path'?'Поиск…':'Найти путь';
+    solveBtn.querySelector('span').textContent=busy&&kind==='tour'?'Решение…':'Решить тур';
+    solvePathBtn.querySelector('span').textContent=busy&&kind==='path'?'Поиск…':'Найти путь';
     cancelBtn.classList.toggle('hidden',!busy);
 }
 cancelBtn.addEventListener('click',()=>cancelJob(true));
 
-function resultHTML(result) {
-    const fmt = v => v === null ? '∞' : Number(v).toLocaleString('ru-RU',{maximumFractionDigits:3});
-    const route = result.path.map(c=>c+1).join(' → ');
+const resultNumber = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 3 });
+const formatResultNumber = value => value === null ? '∞' : resultNumber.format(value);
+
+function renderResult(result, output, stats) {
+    const fmt = formatResultNumber;
+    const route = result.path.map((city, i) => {
+        const arrow = i ? '<span class="route-arrow">→</span>' : '';
+        return `${arrow}<span class="route-city">${city + 1}</span>`;
+    }).join('');
     const status=result.isOptimal?'Оптимальность доказана':
         'Лимит поиска · оптимальность не доказана';
     const stat=(title,v)=>`<div><small>${title}</small><strong>${fmt(v)}</strong></div>`;
@@ -671,17 +734,19 @@ function resultHTML(result) {
     const decisions={branch:'Ветвление',pruned:'Отсечение',infeasible:'Пустое подмножество',forced:'Однозначное продолжение',
         improved:'Маршрут с улучшением',completed:'Маршрут без улучшения'};
     const trace=result.trace.map(step=>`<tr><td>${littleArcLabel(step.arc)}</td><td>${fmt(step.bound)}</td><td>${fmt(step.upperBound)}</td><td>${decisions[step.decision]}</td></tr>`).join('');
-    return `<div class="result-card">
-        <span class="status-badge ${result.isOptimal?'':'partial'}">${status}</span>
-        <p class="path">${route}</p>
-        <p><strong>Стоимость: </strong><span class="cost">${fmt(result.cost)}</span></p>
-        <p class="cost-terms">${weights.join(' + ')} = ${fmt(result.cost)}</p>
-        <div class="result-meta">${stat('Начальная верхняя граница',result.initialCost)}${stat('Нижняя граница в корне',result.rootBound)}
-        ${stat('Посещено узлов',result.visited)}${stat('Отсечено ветвей',result.pruned)}${stat('Шагов завершения',result.forcedSteps)}</div>
+    const check = result.isOptimal ? '<svg aria-hidden="true"><use href="#i-check"/></svg>' : '';
+    output.innerHTML = `
+        <span class="status-badge ${result.isOptimal?'':'partial'}">${check}${status}</span>
+        <div class="result-value"><p>Стоимость маршрута</p><div class="result-cost"><strong class="cost">${fmt(result.cost)}</strong>${check}</div></div>
+        <div class="route-strip"><p class="path" aria-label="Маршрут ${result.path.map(city => city + 1).join(' → ')}">${route}</p>
+        <p class="cost-terms">${weights.join(' + ')} = ${fmt(result.cost)}</p></div>`;
+    stats.innerHTML = `<div class="result-meta">${stat('Нижняя граница в корне',result.rootBound)}
+        ${stat('Начальная верхняя граница',result.initialCost)}${stat('Вершин в записи',result.tree.nodes.length)}
+        ${stat('Посещено узлов',result.visited)}
+        ${stat('Отсечено ветвей',result.pruned)}${stat('Шагов завершения',result.forcedSteps)}</div>
         ${trace?`<details class="trace"><summary>Первые ${result.trace.length} шагов поиска</summary>
         <p>Нижняя граница L увеличивается на сумму вычтенных минимумов строк и столбцов. Знаки + и − обозначают включение и исключение дуги. Поиск выбирает подмножество с минимальным L.</p>
-        <div class="trace-scroll"><table><thead><tr><th>Переход</th><th>Граница L</th><th>Граница U</th><th>Действие</th></tr></thead><tbody>${trace}</tbody></table></div></details>`:''}
-    </div>`;
+        <div class="trace-scroll"><table><thead><tr><th>Переход</th><th>Граница L</th><th>Граница U</th><th>Действие</th></tr></thead><tbody>${trace}</tbody></table></div></details>`:''}`;
 }
 function solve(kind) {
     if (job) return;
@@ -697,24 +762,29 @@ function solve(kind) {
     } else { pathGraphSection.classList.add('hidden'); }
     const section=kind==='tour'?resultSection:pathResultSection;
     const output=kind==='tour'?resultDiv:pathResultDiv;
+    const stats=kind==='tour'?tourResultStats:pathResultStats;
+    stats.replaceChildren();
     if(kind==='path') pathResultTitle.textContent=`Маршрут: город ${body.start+1} → город ${body.end+1}`;
     section.classList.remove('hidden');
-    output.innerHTML='<div class="result-card result-card--pending">Выполняется расчёт…</div>';
-    const active={kind,output,worker:null,controller:null};
+    const message = document.createElement('p');
+    message.className = 'result-message';
+    message.textContent = 'Выполняется расчёт…';
+    output.replaceChildren(message);
+    const active={kind,message,worker:null,controller:null};
     job=active;setBusy(true,kind);startTimer(kind);
     // Keep stop button in view while calculating.
     function finish(result,error) {
         if(job!==active) return;
         job=null;active.worker?.terminate();setBusy(false);stopTimer(kind,result?.time??null);
         if(error || result?.error) {
-            output.textContent='Ошибка: '+(error || result.error);
+            message.textContent='Ошибка: '+(error || result.error);
             return;
         }
-        output.innerHTML=resultHTML(result);
+        renderResult(result, output, stats);
         if(kind==='tour') {
-            currentResult=result; currentRoute=result.path; currentView='route';
+            currentResult=result; currentRoute=result.path;
             viewOptimalBtn.textContent=result.isOptimal?'Оптимальный маршрут':'Найденный маршрут';
-            viewOptimalBtn.disabled=false;viewAllBtn.classList.remove('active');viewOptimalBtn.classList.add('active');
+            viewOptimalBtn.disabled=false;setGraphView('route');
             setMainGraphTitle(result.isOptimal?'Оптимальный тур':'Найденный тур');
             rebuildGraph();
         } else {
@@ -739,7 +809,7 @@ function solve(kind) {
             active.worker=new Worker('js/worker.js');
             active.worker.onmessage=({data})=>{
                 if(job!==active) return;
-                if(data.progress) output.textContent=`Посещено узлов: ${data.progress.visited}. Лучшая стоимость: ${data.progress.bestCost}.`;
+                if(data.progress) message.textContent=`Посещено узлов: ${data.progress.visited}. Лучшая стоимость: ${data.progress.bestCost}.`;
                 else finish(data.result,data.error);
             };
             active.worker.onerror=e=>finish(null,e.message||'Ошибка Web Worker');

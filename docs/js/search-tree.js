@@ -15,7 +15,7 @@ function searchTreeLayout(records) {
         const branches = children.get(node.id);
         const centers = branches ? branches.map(place) : [nextLeaf++ * 184];
         const x = (centers[0] + centers.at(-1)) / 2;
-        positions.set(node.id, { x, y: node.depth * 140 });
+        positions.set(node.id, { x, y: node.depth * 116 });
         return x;
     }
 
@@ -50,8 +50,9 @@ function createSearchTree(workspace, bindFullscreen, presentResult) {
     const counter = details.querySelector('.tree-step-count');
     const speed = details.querySelector('.tree-speed');
     const playbackNote = details.querySelector('.tree-playback-note');
-    const activeLegend = details.querySelector('.tree-active');
     const fields = details.querySelector('.tree-node-values');
+    const heading = details.querySelector('.tree-node-heading');
+    const nodePanel = heading.closest('.tree-node-panel');
     const matrixPanel = details.querySelector('.tree-reduced-matrix');
     const backgrounds = {
         branch: '#102d43', pruned: '#48232d', improved: '#163e30', completed: '#303443'
@@ -62,7 +63,7 @@ function createSearchTree(workspace, bindFullscreen, presentResult) {
     const stepsById = new Map();
     const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
     const stepInterval = 800;
-    const edgeColors = { regular: '#657d9f', path: '#c4a472', active: '#ffd685' };
+    const edgeColors = { regular: '#768aa4', include: '#61c5dc', path: '#c4a472', active: '#ffd685' };
     const activeColor = '#ffd685';
     let records = [];
     let layout = searchTreeLayout(records);
@@ -95,6 +96,7 @@ function createSearchTree(workspace, bindFullscreen, presentResult) {
 
     const closeFullscreen = bindFullscreen(frame, details.querySelector('.tree-fullscreen'),
         details.querySelector('.tree-fullscreen-back'), fit);
+    bindCanvasZoom(frame, () => network);
 
     function showNode(id) {
         const node = recordsById.get(id);
@@ -104,11 +106,15 @@ function createSearchTree(workspace, bindFullscreen, presentResult) {
             picker.value = String(id);
         }
         network.selectNodes([id], false);
+        heading.textContent = node.label;
+        nodePanel.dataset.kind = node.kind;
         fields.replaceChildren(...node.fields.map(([key, label, text]) => {
             const row = document.createElement('div');
             const term = document.createElement('dt');
             const value = document.createElement('dd');
             term.textContent = label;
+            row.dataset.treeField = key;
+            if (key === 'status') term.className = 'sr-only';
             value.dataset.treeValue = key;
             value.textContent = text;
             row.append(term, value);
@@ -148,7 +154,12 @@ function createSearchTree(workspace, bindFullscreen, presentResult) {
         matrix.rows.forEach((city,i)=>{
             const row = body.insertRow();
             addHeading(row,city,'row');
-            matrix.cols.forEach((_,j)=>{ row.insertCell().textContent = matrix.values[i*matrix.cols.length+j]; });
+            matrix.cols.forEach((_,j) => {
+                const cell = row.insertCell();
+                cell.textContent = matrix.values[i * matrix.cols.length + j];
+                if (cell.textContent === '0') cell.className = 'matrix-zero';
+                if (cell.textContent === '∞') cell.className = 'matrix-infinity';
+            });
         });
         matrixPanel.append(table);
     }
@@ -156,9 +167,10 @@ function createSearchTree(workspace, bindFullscreen, presentResult) {
     function edgeStyle(id, opacity = 1) {
         const active = inSteps && records[step - 1].id === id;
         const onPath = pathEdges.has(id);
+        const include = recordsById.get(id).arcChoice === 'include';
         return {
             id, width: active ? 3 : onPath ? 2.1 : 1.25,
-            color: { color: active ? edgeColors.active : onPath ? edgeColors.path : edgeColors.regular,
+            color: { color: active ? edgeColors.active : onPath ? edgeColors.path : include ? edgeColors.include : edgeColors.regular,
                 inherit: false, opacity },
             font: { color: `rgba(223, 232, 248, ${opacity})` }
         };
@@ -166,7 +178,6 @@ function createSearchTree(workspace, bindFullscreen, presentResult) {
 
     function drawAnnotations(ctx) {
         ctx.save();
-        ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.lineJoin = 'round';
         for (const id of visible) {
@@ -175,27 +186,30 @@ function createSearchTree(workspace, bindFullscreen, presentResult) {
             ctx.globalAlpha = reveal?.id === id ? reveal.opacity : 1;
             const marker = `${node.unshownChildren ? ' ⋯' : ''}${collapsed.has(id) ? ' ▸' : ''}`;
             const label = `${node.annotation}${marker}`;
-            ctx.font = '13px Segoe UI, sans-serif';
+            ctx.font = '16px Segoe UI, sans-serif';
             ctx.strokeStyle = '#0b1427';
             ctx.lineWidth = 4;
-            ctx.strokeText(label, x, y + 43);
-            ctx.fillStyle = '#c4d0e5';
-            ctx.fillText(label, x, y + 43);
+            ctx.textAlign = 'left';
+            ctx.strokeText(label, x + 39, y);
+            ctx.fillStyle = node.kind === 'pruned' ? '#ef929e' : '#9bdeec';
+            ctx.fillText(label, x + 39, y);
             if (node.caption) {
-                ctx.strokeText(node.caption,x,y+61);
+                ctx.textAlign = 'center';
+                ctx.strokeText(node.caption,x,y+43);
                 ctx.fillStyle = '#8de9ff';
-                ctx.fillText(node.caption,x,y+61);
+                ctx.fillText(node.caption,x,y+43);
             }
             if (node.kind === 'pruned') {
+                ctx.textAlign = 'center';
                 ctx.font = 'bold 16px Segoe UI, sans-serif';
                 ctx.fillStyle = '#ff9da3';
                 ctx.fillText('×', x + 27, y - 24);
             }
             if (id === selected) {
                 ctx.beginPath();
-                ctx.arc(x, y, 32, 0, 2 * Math.PI);
-                ctx.strokeStyle = inSteps ? activeColor : '#c6def6';
-                ctx.lineWidth = inSteps ? 2.5 : 1.5;
+                ctx.arc(x, y, 33, 0, 2 * Math.PI);
+                ctx.strokeStyle = activeColor;
+                ctx.lineWidth = inSteps ? 2.5 : 2;
                 ctx.stroke();
             }
         }
@@ -216,9 +230,9 @@ function createSearchTree(workspace, bindFullscreen, presentResult) {
             layout: { improvedLayout: false },
             groups,
             nodes: { shape: 'circle', margin: 8, widthConstraint: { minimum: 35 }, borderWidth: 2,
-                chosen: false, font: { color: '#edf4ff', size: 15, face: 'Segoe UI' } },
+                chosen: false, font: { color: '#edf4ff', size: 18, face: 'Segoe UI' } },
             edges: { smooth: false, arrows: { to: { enabled: true, scaleFactor: 0.62 } }, chosen: false,
-                font: { size: 12, face: 'Segoe UI', align: 'horizontal', strokeColor: '#0b1427', strokeWidth: 4 } },
+                font: { size: 14, face: 'Segoe UI', align: 'horizontal', strokeColor: '#0b1427', strokeWidth: 4 } },
             interaction: { dragNodes: false, dragView: true, zoomView: true, selectConnectedEdges: false }
         });
         network.on('afterDrawing', drawAnnotations);
@@ -358,7 +372,8 @@ function createSearchTree(workspace, bindFullscreen, presentResult) {
         first.disabled = previous.disabled = step <= 1;
         last.disabled = next.disabled = step >= count;
         play.disabled = step >= count;
-        play.textContent = running ? 'Пауза' : 'Запустить';
+        play.title = play.querySelector('span').textContent = running ? 'Пауза' : 'Запустить';
+        play.querySelector('use').setAttribute('href', running ? '#i-pause' : '#i-play');
 
         const notes = [];
         if (presentation.truncated && !inSolution) notes.push(`Воспроизведение охватывает первые ${format.format(presentation.recordedVisits ?? count)} посещённых узлов.`);
@@ -402,7 +417,7 @@ function createSearchTree(workspace, bindFullscreen, presentResult) {
 
     function updateMode() {
         for (const button of modeButtons) button.setAttribute('aria-pressed', String((button.dataset.treeMode === 'steps') === inSteps));
-        playback.hidden = activeLegend.hidden = !inSteps;
+        playback.hidden = !inSteps;
         picker.closest('label').hidden = inSteps;
         updateControls();
     }
@@ -466,6 +481,7 @@ function createSearchTree(workspace, bindFullscreen, presentResult) {
         updateMode();
         picker.replaceChildren();
         meta.textContent = '';
+        heading.textContent = '';
         fields.replaceChildren();
         showReducedMatrix(null);
         for (const field of [completion,reason,unshown]) field.textContent = '';
